@@ -1,20 +1,13 @@
 """
 NiceGUI App Navigation Bar
 Navigation bar component with buttons and status indicators.
+All buttons now open floating, resizable cards instead of modal dialogs.
 """
 from datetime import datetime
 
 from nicegui import ui
 from logger import get_logger
 from . import get_app_instance
-from .dialogs import (
-    show_download_dialog,
-    show_user_info_dialog,
-    show_api_keys_dialog,
-    show_search_dialog,
-    show_payment_dialog,
-    show_settings_dialog,
-)
 
 logger = get_logger()
 
@@ -88,117 +81,57 @@ def create_navbar(panels_grid=None, card_initializers=None):
                 logo_icon.on("click", refresh_dashboard)
                 logo_label.on("click", refresh_dashboard)
                 
-                # Functional buttons
+                # Functional buttons - all open floating, resizable cards
                 with ui.row().classes("gap-2"):
-                    # User Management
-                    ui.button(icon="person", on_click=show_user_info_dialog).tooltip("User Info")
-                    
-                    # Download
-                    ui.button(icon="download", on_click=show_download_dialog).tooltip("Download from API")
-                    
-                    # Live Sync Metrics - initialize or scroll to card
+                    # User Management - floating card
+                    def init_user_info():
+                        initialize_card('user_info')
+                    ui.button(icon="person", on_click=init_user_info).tooltip("👤 User Info")
+
+                    # Download - floating card
+                    def init_download():
+                        initialize_card('download')
+                    ui.button(icon="download", on_click=init_download).tooltip("⬇️ Download from API")
+
+                    # Live Sync Metrics - floating card
                     def init_live_sync_metrics():
                         initialize_card('plot')
-                    
-                    ui.button(icon="bar_chart", on_click=init_live_sync_metrics).tooltip("📊 Live Sync Metrics (Ctrl/Cmd+L)")
-                    
-                    # Upload - initialize or scroll to card
+                    ui.button(icon="bar_chart", on_click=init_live_sync_metrics).tooltip("📊 Live Sync Metrics")
+
+                    # Upload - floating card
                     def init_upload():
                         initialize_card('upload')
-                    
                     ui.button(icon="upload", on_click=init_upload).tooltip("📤 Upload & Process Files")
-                    
-                    # Storage - initialize or scroll to card
+
+                    # Storage - floating card
                     def init_storage():
                         initialize_card('storage')
-                    
                     ui.button(icon="storage", on_click=init_storage).tooltip("💾 Storage Browser")
-                    
-                    # Plots - scroll to and focus plots section
-                    def scroll_to_plots():
-                        try:
-                            app = get_app_instance()
-                            # Show metrics info if available
-                            if app.storage:
-                                try:
-                                    keys = app.storage.list_keys()
-                                    if keys:
-                                        ui.notify(f"Live Sync Metrics: {len(keys)} data series available", type="info")
-                                except:
-                                    pass
-                            
-                            # Scroll to Live Sync Metrics card and ensure it's visible
-                            js_code = '''
-                            (function() {
-                                // Find the Live Sync Metrics card by data-section="plot" or by title
-                                const plotSection = document.querySelector('[data-section="plot"]');
-                                let targetPanel = plotSection?.closest('.flexi-panel');
-                                
-                                // Also try finding by title text
-                                if (!targetPanel) {
-                                    const allPanels = document.querySelectorAll('.flexi-panel');
-                                    for (let panel of allPanels) {
-                                        const title = panel.querySelector('.flexi-panel-title');
-                                        if (title && title.textContent.includes('Live Sync Metrics')) {
-                                            targetPanel = panel;
-                                            break;
-                                        }
-                                    }
-                                }
-                                
-                                if (targetPanel) {
-                                    // Scroll to the panel
-                                    targetPanel.scrollIntoView({behavior: "smooth", block: "center"});
-                                    
-                                    // If panel is minimized, restore it
-                                    if (targetPanel.classList.contains('minimized')) {
-                                        const minimizeBtn = targetPanel.querySelector('.flexi-panel-btn[data-action="minimize"]');
-                                        if (minimizeBtn) minimizeBtn.click();
-                                    }
-                                    
-                                    // If panel is closed, try to restore it
-                                    if (targetPanel.style.display === 'none') {
-                                        const restoreBtns = document.querySelectorAll('.restore-panel-btn');
-                                        for (let btn of restoreBtns) {
-                                            if (btn.textContent.includes('Live Sync Metrics')) {
-                                                btn.click();
-                                                break;
-                                            }
-                                        }
-                                    }
-                                    
-                                    // Highlight the panel briefly with green glow
-                                    targetPanel.style.boxShadow = '0 0 25px rgba(16, 185, 129, 0.9)';
-                                    targetPanel.style.transition = 'box-shadow 0.3s ease';
-                                    setTimeout(() => {
-                                        targetPanel.style.boxShadow = '';
-                                    }, 2500);
-                                    
-                                    return true;
-                                } else if (plotSection) {
-                                    plotSection.scrollIntoView({behavior: "smooth", block: "center"});
-                                    return true;
-                                }
-                                return false;
-                            })();
-                            '''
-                            ui.run_javascript(js_code)
-                            ui.notify("Navigated to Live Sync Metrics", type="info")
-                        except Exception as e:
-                            logger.error(f"Error scrolling to Live Sync Metrics: {e}")
-                            ui.notify("Error accessing Live Sync Metrics", type="negative")
-                    
-                    # API Keys
-                    ui.button(icon="vpn_key", on_click=show_api_keys_dialog).tooltip("API Keys")
-                    
-                    # Search
-                    ui.button(icon="search", on_click=show_search_dialog).tooltip("Search")
-                    
-                    # Payment
-                    ui.button(icon="credit_card", on_click=show_payment_dialog).tooltip("Payment & Billing")
-                    
-                    # Settings
-                    ui.button(icon="settings", on_click=show_settings_dialog).tooltip("Settings")
+
+                    # Conversion - floating card
+                    def init_conversion():
+                        initialize_card('conversion')
+                    ui.button(icon="transform", on_click=init_conversion).tooltip("🔄 Convert & Clean Data")
+
+                    # API Keys - floating card
+                    def init_api_keys():
+                        initialize_card('api_keys')
+                    ui.button(icon="vpn_key", on_click=init_api_keys).tooltip("🔑 API Keys")
+
+                    # Search - floating card
+                    def init_search():
+                        initialize_card('search')
+                    ui.button(icon="search", on_click=init_search).tooltip("🔍 Search")
+
+                    # Payment - floating card
+                    def init_payment():
+                        initialize_card('payment')
+                    ui.button(icon="credit_card", on_click=init_payment).tooltip("💳 Payment & Billing")
+
+                    # Settings - floating card
+                    def init_settings():
+                        initialize_card('settings')
+                    ui.button(icon="settings", on_click=init_settings).tooltip("⚙️ Settings")
             
             # Center: Status indicators
             with ui.row().classes("gap-4 items-center flex-1 justify-center").props('data-section="navbar-center"'):
