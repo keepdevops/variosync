@@ -154,5 +154,6 @@ See `variosync.json` for the complete JSON schema. A minimal configuration:
 
 ## License
 
-Copyright (c) 2024 VARIOSYNC
-# variosync
+Apache License 2.0 — Copyright 2026 Bret Kuhne, Coficube LLC
+
+Product page: https://keepdevops.github.io/variosync/
