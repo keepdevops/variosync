@@ -8,7 +8,7 @@
   <meta name="author" content="Bret Kuhne, Coficube LLC" />
   <link rel="canonical" href="https://keepdevops.github.io/variosync/" />
   <meta property="og:title" content="VarioSync — Time-series to ML-ready formats" />
-  <meta property="og:description" content="Convert time-series data into Parquet, Feather, Arrow, DuckDB, and more. Run locally with a NiceGUI dashboard—including on Apple Silicon." />
+  <meta property="og:description" content="Convert time-series data into Parquet, Feather, Arrow, DuckDB, and more. Run the CLI offline; optional NiceGUI dashboard and cloud storage." />
   <meta property="og:type" content="website" />
   <meta property="og:url" content="https://keepdevops.github.io/variosync/" />
   <meta property="og:image" content="https://keepdevops.github.io/variosync/assets/vs-logo.png" />
@@ -50,7 +50,7 @@
           </div>
           <h1 id="hero-title">Convert time-series data into ML-ready formats.</h1>
           <p class="lede">
-            Load financial or generic series, clean and normalize them, then export to Parquet, Feather, Arrow, DuckDB, and related formats—locally or with optional cloud storage.
+            Load financial or generic series, validate and normalize them, then export to Parquet, Feather, Arrow, DuckDB, and related formats—on local disk or optional S3/Wasabi storage.
           </p>
           <div class="hero-actions">
             <a class="btn btn-primary" href="#start">Quick start</a>
@@ -66,14 +66,14 @@
         <p class="kicker">Key features</p>
         <h2 id="features-title">Built for conversion, not dashboards-for-show.</h2>
         <p class="section-lead">
-          Every item below maps to code in this repository—loaders, exporters, cleaning ops, storage backends, and the NiceGUI UI.
+          Every item below maps to code in this repository—loaders, exporters, storage backends, and the NiceGUI UI.
         </p>
         <ul class="feature-list">
           <li>
             <span class="mark" aria-hidden="true"></span>
             <div>
               <h3>Format conversion</h3>
-              <p>Auto-detect and convert between many time-series file types via <code>FormatConverter</code>, <code>FileLoader</code>, and <code>FileExporter</code>—including columnar formats suited to ML pipelines.</p>
+              <p>Auto-detect and convert between supported time-series file types via <code>FormatConverter</code>, <code>FileLoader</code>, and <code>FileExporter</code>—including columnar formats suited to ML pipelines.</p>
             </div>
           </li>
           <li>
@@ -86,36 +86,36 @@
           <li>
             <span class="mark" aria-hidden="true"></span>
             <div>
-              <h3>Data cleaning</h3>
-              <p>Drop or fill nulls, remove duplicates and outliers, resample, interpolate, clip values, rename columns, and more through the data cleaner.</p>
+              <h3>Data cleaning helpers</h3>
+              <p>A <code>DataCleaner</code> module (and a dashboard editor that calls it) can transform loaded frames. Treat it as a helper: the UI currently wires limited operation parameters, so results depend on how you invoke the cleaner.</p>
             </div>
           </li>
           <li>
             <span class="mark" aria-hidden="true"></span>
             <div>
               <h3>Local-first storage</h3>
-              <p>Default to local filesystem storage. Optional backends: S3, Wasabi, and Supabase Storage when you configure them.</p>
+              <p>Default to local filesystem storage. Optional object-store backends in <code>StorageFactory</code>: S3 and Wasabi.</p>
             </div>
           </li>
           <li>
             <span class="mark" aria-hidden="true"></span>
             <div>
               <h3>NiceGUI dashboard</h3>
-              <p>Upload and process files, browse storage, export to chosen formats, and visualize series in a browser UI launched with <code>run_nicegui.py</code>.</p>
+              <p>Upload and process files, browse storage, export to chosen formats, and visualize series in a browser UI launched with <code>run_nicegui.py</code>. The UI loads Gridstack and Plotly from public CDNs, so it needs network access for those assets.</p>
             </div>
           </li>
           <li>
             <span class="mark" aria-hidden="true"></span>
             <div>
               <h3>Apple Silicon ready</h3>
-              <p>ARM64 conda env (<code>environment-arm64.yml</code>) and an explicit macOS multiprocessing fix for M1/M2/M3 so the dashboard can run on Apple Silicon.</p>
+              <p><code>run_nicegui.py</code> sets multiprocessing to <code>spawn</code> on macOS for M1/M2/M3. Prefer <code>pip install -r requirements.txt</code> on Apple Silicon; the conda file alone omits packages the app imports (see Quick start).</p>
             </div>
           </li>
           <li>
             <span class="mark" aria-hidden="true"></span>
             <div>
-              <h3>Offline-capable local runs</h3>
-              <p>With <code>storage_backend: local</code> and <code>development_mode</code> (or auth disabled), you can process files without cloud services—suitable for air-gapped machines once dependencies are installed.</p>
+              <h3>Offline CLI and conversion</h3>
+              <p>With <code>storage_backend: local</code> and <code>development_mode</code> (or auth disabled), the CLI and format conversion can process files without cloud services. Full offline dashboard use is not supported while CDN scripts are required.</p>
             </div>
           </li>
         </ul>
@@ -132,19 +132,19 @@
         <ol class="steps">
           <li>
             <h3>Load</h3>
-            <p>Point at a file. Format is auto-detected from the extension, or override with <code>--file-format</code>. Supported loaders include JSON, CSV, Parquet, Feather, DuckDB, Excel, Stooq, and others.</p>
+            <p>Point at a file. Format is auto-detected from the extension, or override with <code>--file-format</code>. Working loaders with the default dependency set include JSON, JSONL, CSV, TXT, Stooq, Parquet, Feather, Arrow, DuckDB, Excel XLSX, and SQLite.</p>
           </li>
           <li>
             <h3>Process</h3>
-            <p><code>TimeSeriesProcessor</code> validates records, normalizes timestamps, and can map financial OHLCV into the generic time-series shape. Optional cleaning ops reshape the frame for training or analysis.</p>
+            <p><code>TimeSeriesProcessor</code> validates records, normalizes timestamps, and can map financial OHLCV into the generic time-series shape. Optional cleaning via <code>DataCleaner</code> is available for frame transforms.</p>
           </li>
           <li>
             <h3>Store or export</h3>
-            <p>Save via local disk (default), S3/Wasabi, or Supabase. Or export through <code>FileExporter</code> to Parquet, Feather, Arrow, DuckDB, Excel, TSDB line protocols, and additional formats that need optional libraries.</p>
+            <p>Save via local disk (default), S3, or Wasabi. Or export through <code>FileExporter</code> to the formats listed below—some specialized exporters need optional libraries.</p>
           </li>
           <li>
             <h3>Optional cloud path</h3>
-            <p>Architecture docs describe a SaaS stack—NiceGUI on Render, Supabase auth/DB, Redis, Wasabi, Modal for heavy jobs—but local-only operation does not require that stack.</p>
+            <p>Architecture docs describe a SaaS stack—NiceGUI on Render, Supabase auth/DB, Redis, Wasabi, Modal for heavy jobs—but local CLI conversion does not require that stack.</p>
           </li>
         </ol>
       </div>
@@ -153,14 +153,14 @@
     <section class="section" id="formats" aria-labelledby="formats-title">
       <div class="wrap">
         <p class="kicker">Supported inputs &amp; outputs</p>
-        <h2 id="formats-title">Formats wired into the loader and exporter.</h2>
+        <h2 id="formats-title">Formats that work with <code>requirements.txt</code>.</h2>
         <p class="section-lead">
-          Lists below come from <code>FileLoader.get_supported_formats()</code> and <code>FileExporter.SUPPORTED_FORMATS</code>. Core deps in <code>requirements.txt</code> cover pandas/pyarrow/duckdb/openpyxl; some specialized formats need extra packages at runtime.
+          Verified against <code>FileLoader</code> / <code>FileExporter</code> implementations and the packages pinned in <code>requirements.txt</code> (pandas, pyarrow, duckdb, openpyxl, and the stdlib). Other names may appear in code lists but need extra installs or are not fully implemented as loaders.
         </p>
         <div class="format-cols">
           <div class="format-block">
             <h3>Inputs (load)</h3>
-            <ul class="format-tags" aria-label="Input formats">
+            <ul class="format-tags" aria-label="Input formats that work with requirements.txt">
               <li>json</li>
               <li>jsonl</li>
               <li>csv</li>
@@ -170,43 +170,42 @@
               <li>feather</li>
               <li>arrow</li>
               <li>duckdb</li>
-              <li>h5 / hdf5</li>
               <li>xlsx</li>
-              <li>xls</li>
               <li>sqlite</li>
-              <li>avro</li>
-              <li>orc</li>
-              <li>msgpack</li>
-              <li>gzip / bzip2 / zstd</li>
-              <li>zip / tar</li>
             </ul>
+            <p class="format-note">Stooq files are usually <code>.txt</code>; pass <code>--file-format stooq</code> (or choose Stooq in the UI) so they are not treated as plain tab text.</p>
           </div>
           <div class="format-block">
             <h3>Outputs (export)</h3>
-            <ul class="format-tags" aria-label="Export formats">
+            <ul class="format-tags" aria-label="Export formats that work with requirements.txt">
               <li>parquet</li>
               <li>feather</li>
               <li>arrow</li>
+              <li>orc</li>
               <li>duckdb</li>
               <li>json / jsonl</li>
               <li>csv / txt</li>
-              <li>xlsx / xls</li>
-              <li>h5</li>
+              <li>xlsx</li>
               <li>sqlite</li>
-              <li>avro / orc / msgpack</li>
+              <li>stooq</li>
               <li>influxdb lp</li>
               <li>opentsdb</li>
-              <li>prometheus</li>
+              <li>prometheus (JSON)</li>
               <li>timescaledb sql</li>
               <li>questdb ilp</li>
-              <li>stooq</li>
-              <li>netcdf / zarr / fits</li>
-              <li>compression wrappers</li>
+              <li>tdengine sql</li>
+              <li>victoriametrics (JSON)</li>
+              <li>tsfile (JSON fallback)</li>
+              <li>gzip / bzip2</li>
+              <li>zip / tar</li>
             </ul>
           </div>
         </div>
         <p class="format-note">
-          Record types: <code>time_series</code> and <code>financial</code>. ML-oriented columnar exports (Parquet, Feather, Arrow, DuckDB) work with the core dependency set. Scientific and some TSDB exporters call optional libraries and will report an import error until those packages are installed.
+          <strong>Optional extras</strong> (code paths exist; install the named package first): HDF5 input/export (<code>tables</code>), Avro (<code>fastavro</code>), MessagePack (<code>msgpack</code>), Zstandard compression (<code>zstandard</code>), NetCDF (<code>netCDF4</code>), Zarr (<code>zarr</code>), FITS (<code>astropy</code>), XLS input (<code>xlrd</code>). Legacy XLS export calls <code>xlwt</code>, which pandas&nbsp;2+ no longer supports—do not rely on it with the current requirements. Prometheus export writes a JSON structure, not Prometheus remote-write protobuf.
+        </p>
+        <p class="format-note">
+          Record types: <code>time_series</code> and <code>financial</code>. Columnar exports (Parquet, Feather, Arrow, DuckDB, ORC) are the ML-oriented targets in the core dependency set.
         </p>
       </div>
     </section>
@@ -216,10 +215,10 @@
         <p class="kicker">Quick start</p>
         <h2 id="start-title">Install, configure local mode, run.</h2>
         <p class="section-lead">
-          Requires Python 3 with packages from <code>requirements.txt</code>. On Apple Silicon you can use <code>conda env create -f environment-arm64.yml</code> instead of plain pip.
+          Requires Python 3. Use <code>pip install -r requirements.txt</code> (works on Apple Silicon and covers <code>python-dotenv</code>, <code>openpyxl</code>, and the rest). If you start from <code>environment-arm64.yml</code>, also run <code>pip install python-dotenv openpyxl</code> (or finish with <code>pip install -r requirements.txt</code>) before launching.
         </p>
         <div class="commands">
-          <pre class="command"><code><span class="cmt"># Install</span>
+          <pre class="command"><code><span class="cmt"># Install (recommended on all platforms, including Apple Silicon)</span>
 pip install -r requirements.txt
 cp config.example.json config.json
 
@@ -228,14 +227,20 @@ cp config.example.json config.json
 <span class="cmt">#   Authentication.development_mode = true</span>
 <span class="cmt">#   Authentication.enforce_payment = false</span>
 
-<span class="cmt"># Process a sample file</span>
+<span class="cmt"># Process a sample file (CLI works offline once deps are installed)</span>
 python3 main.py --process-file sample_data.json --record-type time_series
 
-<span class="cmt"># Or launch the NiceGUI dashboard (default http://0.0.0.0:8080)</span>
+<span class="cmt"># Dashboard (default http://0.0.0.0:8080; needs CDN access for UI assets)</span>
 python3 run_nicegui.py</code></pre>
         </div>
         <p class="quick-note">
-          Docker: <code>docker-compose up</code> or build from the included Dockerfile. Optional cloud env vars (Supabase, AWS/Wasabi, Redis, Modal) are documented in <code>ENV_VARS.md</code>—none are required for local filesystem processing.
+          Docker dashboard image: build with
+          <code>docker build -f Dockerfile.production -t variosync .</code>
+          then run that image (it starts <code>run_nicegui.py</code>).
+          The default <code>Dockerfile</code> / <code>docker-compose.yml</code> path runs
+          <code>python main.py</code> and is not the dashboard service.
+          Optional cloud env vars (Supabase, AWS/Wasabi, Redis, Modal) are documented in
+          <code>ENV_VARS.md</code>—none are required for local filesystem CLI processing.
         </p>
         <div class="hero-actions" style="margin-top: 1.5rem;">
           <a class="btn btn-primary" href="https://github.com/keepdevops/variosync">Open the repository</a>

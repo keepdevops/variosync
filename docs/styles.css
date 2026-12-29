@@ -504,6 +504,11 @@ h3 {
   max-width: 48rem;
 }
 
+.format-block .format-note {
+  margin-top: 0.85rem;
+  margin-bottom: 0;
+}
+
 /* Quick start */
 .commands {
   margin-top: 1.5rem;
