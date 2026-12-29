@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>VarioSync — Time-series to ML-ready formats</title>
+  <meta name="description" content="VarioSync converts time-series and financial data into ML-ready formats. Local filesystem storage, NiceGUI dashboard, and Apple Silicon support. By Bret Kuhne, Coficube LLC." />
+  <meta name="author" content="Bret Kuhne, Coficube LLC" />
+  <link rel="canonical" href="https://keepdevops.github.io/variosync/" />
+  <meta property="og:title" content="VarioSync — Time-series to ML-ready formats" />
+  <meta property="og:description" content="Convert time-series data into Parquet, Feather, Arrow, DuckDB, and more. Run locally with a NiceGUI dashboard—including on Apple Silicon." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://keepdevops.github.io/variosync/" />
+  <meta property="og:image" content="https://keepdevops.github.io/variosync/assets/vs-logo.png" />
+  <link rel="icon" href="assets/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <div class="wrap bar">
+      <a class="brand" href="#top" aria-label="VarioSync home">
+        <img src="assets/vs-mark.png" width="34" height="34" alt="" />
+        VarioSync
+      </a>
+      <nav class="nav" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#how">How it works</a>
+        <a href="#formats">Formats</a>
+        <a href="#start">Quick start</a>
+        <a href="https://github.com/keepdevops/variosync">GitHub</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" id="top" aria-labelledby="hero-title">
+      <div class="hero-plane" aria-hidden="true">
+        <img src="assets/vs-logo.png" width="512" height="512" alt="" />
+      </div>
+      <div class="wrap">
+        <div class="hero-inner">
+          <div class="brand-lockup">
+            <img src="assets/vs-mark.png" width="64" height="64" alt="" />
+            <span>VarioSync</span>
+          </div>
+          <h1 id="hero-title">Convert time-series data into ML-ready formats.</h1>
+          <p class="lede">
+            Load financial or generic series, clean and normalize them, then export to Parquet, Feather, Arrow, DuckDB, and related formats—locally or with optional cloud storage.
+          </p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="#start">Quick start</a>
+            <a class="btn btn-ghost" href="https://github.com/keepdevops/variosync">View on GitHub</a>
+          </div>
+          <p class="owner-line">By <strong>Bret Kuhne</strong>, Coficube LLC · Apache-2.0</p>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <p class="kicker">Key features</p>
+        <h2 id="features-title">Built for conversion, not dashboards-for-show.</h2>
+        <p class="section-lead">
+          Every item below maps to code in this repository—loaders, exporters, cleaning ops, storage backends, and the NiceGUI UI.
+        </p>
+        <ul class="feature-list">
+          <li>
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h3>Format conversion</h3>
+              <p>Auto-detect and convert between many time-series file types via <code>FormatConverter</code>, <code>FileLoader</code>, and <code>FileExporter</code>—including columnar formats suited to ML pipelines.</p>
+            </div>
+          </li>
+          <li>
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h3>Financial and generic series</h3>
+              <p>Process <code>time_series</code> and <code>financial</code> (OHLCV) records, normalize timestamps to ISO 8601, and validate before save.</p>
+            </div>
+          </li>
+          <li>
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h3>Data cleaning</h3>
+              <p>Drop or fill nulls, remove duplicates and outliers, resample, interpolate, clip values, rename columns, and more through the data cleaner.</p>
+            </div>
+          </li>
+          <li>
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h3>Local-first storage</h3>
+              <p>Default to local filesystem storage. Optional backends: S3, Wasabi, and Supabase Storage when you configure them.</p>
+            </div>
+          </li>
+          <li>
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h3>NiceGUI dashboard</h3>
+              <p>Upload and process files, browse storage, export to chosen formats, and visualize series in a browser UI launched with <code>run_nicegui.py</code>.</p>
+            </div>
+          </li>
+          <li>
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h3>Apple Silicon ready</h3>
+              <p>ARM64 conda env (<code>environment-arm64.yml</code>) and an explicit macOS multiprocessing fix for M1/M2/M3 so the dashboard can run on Apple Silicon.</p>
+            </div>
+          </li>
+          <li>
+            <span class="mark" aria-hidden="true"></span>
+            <div>
+              <h3>Offline-capable local runs</h3>
+              <p>With <code>storage_backend: local</code> and <code>development_mode</code> (or auth disabled), you can process files without cloud services—suitable for air-gapped machines once dependencies are installed.</p>
+            </div>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="how" aria-labelledby="how-title">
+      <div class="wrap">
+        <p class="kicker">How it works</p>
+        <h2 id="how-title">Load → process → store or export.</h2>
+        <p class="section-lead">
+          The CLI (<code>main.py</code> / <code>app.cli</code>) and NiceGUI app share the same core: load records, validate and transform, then write through the configured storage backend or export to a target format.
+        </p>
+        <ol class="steps">
+          <li>
+            <h3>Load</h3>
+            <p>Point at a file. Format is auto-detected from the extension, or override with <code>--file-format</code>. Supported loaders include JSON, CSV, Parquet, Feather, DuckDB, Excel, Stooq, and others.</p>
+          </li>
+          <li>
+            <h3>Process</h3>
+            <p><code>TimeSeriesProcessor</code> validates records, normalizes timestamps, and can map financial OHLCV into the generic time-series shape. Optional cleaning ops reshape the frame for training or analysis.</p>
+          </li>
+          <li>
+            <h3>Store or export</h3>
+            <p>Save via local disk (default), S3/Wasabi, or Supabase. Or export through <code>FileExporter</code> to Parquet, Feather, Arrow, DuckDB, Excel, TSDB line protocols, and additional formats that need optional libraries.</p>
+          </li>
+          <li>
+            <h3>Optional cloud path</h3>
+            <p>Architecture docs describe a SaaS stack—NiceGUI on Render, Supabase auth/DB, Redis, Wasabi, Modal for heavy jobs—but local-only operation does not require that stack.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <section class="section" id="formats" aria-labelledby="formats-title">
+      <div class="wrap">
+        <p class="kicker">Supported inputs &amp; outputs</p>
+        <h2 id="formats-title">Formats wired into the loader and exporter.</h2>
+        <p class="section-lead">
+          Lists below come from <code>FileLoader.get_supported_formats()</code> and <code>FileExporter.SUPPORTED_FORMATS</code>. Core deps in <code>requirements.txt</code> cover pandas/pyarrow/duckdb/openpyxl; some specialized formats need extra packages at runtime.
+        </p>
+        <div class="format-cols">
+          <div class="format-block">
+            <h3>Inputs (load)</h3>
+            <ul class="format-tags" aria-label="Input formats">
+              <li>json</li>
+              <li>jsonl</li>
+              <li>csv</li>
+              <li>txt</li>
+              <li>stooq</li>
+              <li>parquet</li>
+              <li>feather</li>
+              <li>arrow</li>
+              <li>duckdb</li>
+              <li>h5 / hdf5</li>
+              <li>xlsx</li>
+              <li>xls</li>
+              <li>sqlite</li>
+              <li>avro</li>
+              <li>orc</li>
+              <li>msgpack</li>
+              <li>gzip / bzip2 / zstd</li>
+              <li>zip / tar</li>
+            </ul>
+          </div>
+          <div class="format-block">
+            <h3>Outputs (export)</h3>
+            <ul class="format-tags" aria-label="Export formats">
+              <li>parquet</li>
+              <li>feather</li>
+              <li>arrow</li>
+              <li>duckdb</li>
+              <li>json / jsonl</li>
+              <li>csv / txt</li>
+              <li>xlsx / xls</li>
+              <li>h5</li>
+              <li>sqlite</li>
+              <li>avro / orc / msgpack</li>
+              <li>influxdb lp</li>
+              <li>opentsdb</li>
+              <li>prometheus</li>
+              <li>timescaledb sql</li>
+              <li>questdb ilp</li>
+              <li>stooq</li>
+              <li>netcdf / zarr / fits</li>
+              <li>compression wrappers</li>
+            </ul>
+          </div>
+        </div>
+        <p class="format-note">
+          Record types: <code>time_series</code> and <code>financial</code>. ML-oriented columnar exports (Parquet, Feather, Arrow, DuckDB) work with the core dependency set. Scientific and some TSDB exporters call optional libraries and will report an import error until those packages are installed.
+        </p>
+      </div>
+    </section>
+
+    <section class="section section-alt" id="start" aria-labelledby="start-title">
+      <div class="wrap">
+        <p class="kicker">Quick start</p>
+        <h2 id="start-title">Install, configure local mode, run.</h2>
+        <p class="section-lead">
+          Requires Python 3 with packages from <code>requirements.txt</code>. On Apple Silicon you can use <code>conda env create -f environment-arm64.yml</code> instead of plain pip.
+        </p>
+        <div class="commands">
+          <pre class="command"><code><span class="cmt"># Install</span>
+pip install -r requirements.txt
+cp config.example.json config.json
+
+<span class="cmt"># In config.json, for local use without cloud auth:</span>
+<span class="cmt">#   Data.storage_backend = "local"</span>
+<span class="cmt">#   Authentication.development_mode = true</span>
+<span class="cmt">#   Authentication.enforce_payment = false</span>
+
+<span class="cmt"># Process a sample file</span>
+python3 main.py --process-file sample_data.json --record-type time_series
+
+<span class="cmt"># Or launch the NiceGUI dashboard (default http://0.0.0.0:8080)</span>
+python3 run_nicegui.py</code></pre>
+        </div>
+        <p class="quick-note">
+          Docker: <code>docker-compose up</code> or build from the included Dockerfile. Optional cloud env vars (Supabase, AWS/Wasabi, Redis, Modal) are documented in <code>ENV_VARS.md</code>—none are required for local filesystem processing.
+        </p>
+        <div class="hero-actions" style="margin-top: 1.5rem;">
+          <a class="btn btn-primary" href="https://github.com/keepdevops/variosync">Open the repository</a>
+          <a class="btn btn-outline" href="https://github.com/keepdevops/variosync/blob/main/QUICKSTART.md">Read QUICKSTART.md</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="wrap">
+      <div class="footer-grid">
+        <div>
+          <a class="footer-brand" href="#top">
+            <img src="assets/vs-mark.png" width="28" height="28" alt="" />
+            VarioSync
+          </a>
+          <p>Time-series conversion for ML-ready outputs. Owned by Bret Kuhne, Coficube LLC.</p>
+        </div>
+        <ul class="footer-links">
+          <li><a href="https://github.com/keepdevops/variosync">GitHub repo</a></li>
+          <li><a href="https://keepdevops.github.io/cofiswarm-desktop/">Cofiswarm Desktop</a></li>
+          <li><a href="https://github.com/keepdevops/variosync/blob/main/LICENSE">Apache-2.0</a></li>
+        </ul>
+      </div>
+      <p class="legal">© 2026 Bret Kuhne, Coficube LLC. Part of the Coficube ecosystem.</p>
+    </div>
+  </footer>
+</body>
+</html>
