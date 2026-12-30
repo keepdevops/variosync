@@ -17,9 +17,28 @@ class FileLoader:
     """Loads time-series data from various file formats."""
     
     @staticmethod
+    def looks_like_stooq(file_path: str) -> bool:
+        """True when filename or header line looks like Stooq format."""
+        name = Path(file_path).name.lower()
+        if "stooq" in name:
+            return True
+        try:
+            with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+                header = f.readline().strip().upper()
+            # Stooq exports typically include TICKER + DATE (+ often PER/OPEN/...)
+            cleaned = header.replace("<", "").replace(">", "")
+            has_ticker = "TICKER" in cleaned
+            has_date = "DATE" in cleaned or "TIMESTAMP" in cleaned
+            return has_ticker and has_date
+        except Exception:
+            return False
+
+    @staticmethod
     def detect_format(file_path: str) -> Optional[str]:
         """
         Detect file format from extension using comprehensive format detection.
+        For ``.txt`` files, peeks at content/filename and returns ``stooq`` when
+        the file looks like a Stooq export.
         
         Args:
             file_path: Path to file
@@ -28,6 +47,9 @@ class FileLoader:
             Format identifier or None if unknown
         """
         ext = Path(file_path).suffix.lower()
+
+        if ext == ".txt" and Path(file_path).is_file() and FileLoader.looks_like_stooq(file_path):
+            return "stooq"
         
         # Comprehensive extension mapping (matching FileExporter supported formats)
         format_map = {

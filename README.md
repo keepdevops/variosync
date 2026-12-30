@@ -138,7 +138,7 @@ python3 run_nicegui.py
 
 Default URL: `http://0.0.0.0:8080` (override with `PORT` / `NICEGUI_PORT` and `HOST` / `NICEGUI_HOST`).
 
-The dashboard loads Gridstack and Plotly from public CDNs, so it needs network access for those assets. Storage browser can export a single file or **Export all** combined records (including DuckDB). Export-all warns in the UI if a safety file cap is hit. Zarr exports download as a `.zarr.zip` archive.
+The dashboard loads Gridstack and Plotly from public CDNs, so it needs network access for those assets. Storage browser can export a single file or **Export all** combined records (including DuckDB). Export-all uses `Data.export_all_file_limit` / `VARIOSYNC_EXPORT_ALL_LIMIT` and warns in the UI when truncated. Zarr exports download as a `.zarr.zip` archive. Stooq `.txt` uploads are sniffed and the format selector is set to `stooq` automatically when headers look like Stooq.
 
 ## Docker
 
@@ -159,8 +159,9 @@ Copy `config.example.json` to `config.json`. Important keys:
 - `Data.csv_dir` — local data directory
 - `Data.storage_bucket` — object-store bucket when using S3/Wasabi
 - `Data.storage_endpoint` — S3-compatible endpoint (Wasabi etc.); overridden by `AWS_ENDPOINT_URL` / `WASABI_ENDPOINT` when set
+- `Data.export_all_file_limit` — max storage files scanned by dashboard **Export all** (default 5000); overridden by `VARIOSYNC_EXPORT_ALL_LIMIT`. The UI warns when the cap truncates the scan.
 - `Logging.level`, `Logging.file`
-- `Performance.memory_limit` — advisory MB limit shown in settings UI
+- `Performance.memory_limit` — **enforced** max input file size in MB for process/load (settings label: “Max input file size”). Oversized files are rejected with a clear error.
 - `Supabase.url`, `Supabase.key`, `Supabase.require_supabase` — optional cloud auth/DB
 - `Authentication.development_mode` (opt-in local bypass; default **false**), `enforce_payment` (default **true**), `require_license_validation`
 

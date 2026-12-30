@@ -45,59 +45,14 @@ def create_storage_card(panels_grid):
 
             def _load_records_from_storage_key(app, file_key: str):
                 """Load one storage object into a list of records."""
-                file_data = app.storage.load(file_key)
-                if not file_data:
-                    return []
-                temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=Path(file_key).suffix)
-                temp_file.write(file_data)
-                temp_file.close()
-                try:
-                    loader = FileLoader()
-                    records = loader.load(temp_file.name) or []
-                    return records
-                finally:
-                    try:
-                        os.unlink(temp_file.name)
-                    except OSError:
-                        pass
+                from storage_export import load_records_from_storage_key
+                return load_records_from_storage_key(app.storage, file_key)
 
             def _load_all_stored_records(app, limit: int | None = None):
-                """
-                Combine records from stored files.
-
-                Returns (records, meta) where meta includes total_keys, scanned,
-                truncated, and limit when a safety cap is applied.
-                """
-                import json as _json
-                combined = []
-                all_keys = list(app.storage.list_keys())
-                total_keys = len(all_keys)
-                # Soft safety cap avoids UI hangs on huge stores; warn when hit.
-                soft_limit = limit if limit is not None else 5000
-                keys = all_keys[:soft_limit]
-                truncated = total_keys > len(keys)
-                for key in keys:
-                    try:
-                        if key.lower().endswith(".json"):
-                            raw = app.storage.load(key)
-                            if not raw:
-                                continue
-                            payload = _json.loads(raw.decode("utf-8"))
-                            if isinstance(payload, list):
-                                combined.extend(payload)
-                            elif isinstance(payload, dict):
-                                combined.append(payload)
-                        else:
-                            combined.extend(_load_records_from_storage_key(app, key))
-                    except Exception as e:
-                        logger.warning(f"Skipping storage key {key}: {e}")
-                meta = {
-                    "total_keys": total_keys,
-                    "scanned": len(keys),
-                    "truncated": truncated,
-                    "limit": soft_limit,
-                }
-                return combined, meta
+                """Combine records from stored files; returns (records, meta)."""
+                from storage_export import load_all_stored_records
+                cfg = app.config.config if getattr(app, "config", None) else None
+                return load_all_stored_records(app.storage, limit=limit, config=cfg)
 
             def _zip_directory(dir_path: str) -> str:
                 """Zip a directory (e.g. Zarr store) and return the .zip path."""

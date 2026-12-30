@@ -15,6 +15,11 @@
         "storage_endpoint": {
           "type": ["string", "null"],
           "description": "S3-compatible endpoint (Wasabi etc.). Overridden by AWS_ENDPOINT_URL / WASABI_ENDPOINT when set."
+        },
+        "export_all_file_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Max storage files scanned by Export all. Overridden by VARIOSYNC_EXPORT_ALL_LIMIT. UI warns when truncated."
         }
       },
       "additionalProperties": true
@@ -41,7 +46,11 @@
     "Performance": {
       "type": "object",
       "properties": {
-        "memory_limit": { "type": "integer", "description": "Advisory memory limit (MB); shown in settings UI." }
+        "memory_limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Max input file size in MB for process/load. Larger files are rejected with a clear error."
+        }
       },
       "additionalProperties": true
     },

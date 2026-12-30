@@ -6,7 +6,8 @@
     "thread_count": 4,
     "storage_backend": "local",
     "storage_bucket": null,
-    "storage_endpoint": null
+    "storage_endpoint": null,
+    "export_all_file_limit": 5000
   },
   "Display": {
     "rows_per_page": 100,
