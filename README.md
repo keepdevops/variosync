@@ -204,7 +204,7 @@ Install dev dependencies (includes pytest), then run:
 
 ```bash
 pip install -r requirements-dev.txt
-python3 -m pytest test_fixed_paths.py test_export_all_and_limits.py test_csv_stooq_limits.py -v
+python3 -m pytest test_fixed_paths.py test_export_all_and_limits.py test_csv_stooq_limits.py test_upload_queue.py -v
 python3 scripts/e2e_format_matrix.py
 ```
 

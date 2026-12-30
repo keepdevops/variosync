@@ -12,6 +12,17 @@ from nicegui_app import get_app_instance
 logger = get_logger()
 
 
+def clear_pending_upload(uploaded_file_info):
+    """Delete the temporary upload and forget it."""
+    temp_path = uploaded_file_info.get("temp_path")
+    if temp_path:
+        try:
+            Path(temp_path).unlink(missing_ok=True)
+        except OSError as ex:
+            logger.warning(f"Could not remove temporary upload {temp_path}: {ex}")
+    uploaded_file_info.update({"name": None, "content": None, "temp_path": None})
+
+
 def create_upload_card(panels_grid, refresh_callbacks=None):
     """
     Create Upload & Process Files card.
@@ -30,9 +41,42 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
             with ui.column().classes("w-full gap-4"):
                 uploaded_file_info = {"name": None, "content": None, "temp_path": None}
                 
+                def discard_pending_upload():
+                    """Forget any previously accepted upload and disable its actions."""
+                    clear_pending_upload(uploaded_file_info)
+                    for button in (process_button, convert_button, plotly_button):
+                        button.set_enabled(False)
+                    format_selector.value = "Auto-detect"
+                    format_selector.visible = False
+                    format_hint.visible = False
+                    plotly_format_select.visible = False
+
+                def reset_uploader():
+                    """Clear the uploader queue so a new file can be uploaded."""
+                    discard_pending_upload()
+                    file_upload.reset()
+
+                def reject_upload(file_name, error):
+                    """Remove a rejected file from the queue and show why."""
+                    reset_uploader()
+                    status_label.text = f"❌ {error}"
+                    file_info_label.text = f"❌ {file_name}: {error}"
+                    file_info_label.visible = True
+                    ui.notify(error, type="negative", timeout=8000)
+                    logger.error(error)
+
+                def handle_rejected(_e):
+                    reject_upload("upload", "File was rejected by the uploader")
+
                 async def handle_upload(e):
                     """Handle file upload (supports SmallFileUpload and LargeFileUpload)."""
+                    nonlocal results_card
+                    file_name = "unknown"
                     try:
+                        discard_pending_upload()
+                        if results_card is not None:
+                            results_card.delete()
+                            results_card = None
                         from file_limits import check_file_size_limit
 
                         file_obj = getattr(e, "file", None)
@@ -59,24 +103,24 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                         if app and getattr(app, "config", None):
                             perf = app.config.get("Performance", {}) or {}
                             limit_mb = perf.get("memory_limit")
+                        if file_size == 0:
+                            reject_upload(file_name, "File is empty")
+                            return
+
                         # Size known before reading body
                         if file_size is not None and limit_mb is not None:
                             size_mb = file_size / (1024 * 1024)
                             try:
-                                if size_mb > float(limit_mb):
-                                    err = (
-                                        f"File is {size_mb:.2f} MB, exceeds "
-                                        f"Performance.memory_limit={float(limit_mb):g} MB"
-                                    )
-                                    status_label.text = f"❌ {err}"
-                                    file_info_label.text = f"❌ {file_name}: {err}"
-                                    file_info_label.visible = True
-                                    process_button.set_enabled(False)
-                                    ui.notify(err, type="negative", timeout=8)
-                                    logger.error(err)
-                                    return
+                                limit = float(limit_mb)
                             except (TypeError, ValueError):
-                                pass
+                                limit = None
+                            if limit is not None and size_mb > limit:
+                                reject_upload(
+                                    file_name,
+                                    f"File is {size_mb:.2f} MB, exceeds "
+                                    f"Performance.memory_limit={limit:g} MB",
+                                )
+                                return
 
                         if file_obj is not None:
                             if hasattr(file_obj, "save"):
@@ -91,24 +135,19 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                                 raise ValueError("Could not read file content from upload event")
                             temp_file.write_bytes(content)
 
-                        # Re-check against on-disk size (covers LargeFileUpload path)
-                        size_error = check_file_size_limit(temp_file, limit_mb)
-                        if size_error:
-                            try:
-                                temp_file.unlink(missing_ok=True)
-                            except OSError:
-                                pass
-                            status_label.text = f"❌ {size_error}"
-                            file_info_label.text = f"❌ {file_name}: {size_error}"
-                            file_info_label.visible = True
-                            process_button.set_enabled(False)
-                            ui.notify(size_error, type="negative", timeout=8)
-                            logger.error(size_error)
-                            return
-
                         uploaded_file_info["name"] = file_name
                         uploaded_file_info["content"] = None  # avoid holding large bodies in RAM
                         uploaded_file_info["temp_path"] = str(temp_file)
+
+                        if file_size == 0:
+                            reject_upload(file_name, "File is empty")
+                            return
+
+                        # Re-check against on-disk size (covers LargeFileUpload path)
+                        size_error = check_file_size_limit(temp_file, limit_mb)
+                        if size_error:
+                            reject_upload(file_name, size_error)
+                            return
 
                         file_size_mb = file_size / (1024 * 1024)
                         size_str = f"{file_size_mb:.2f} MB" if file_size_mb >= 1 else f"{file_size / 1024:.2f} KB"
@@ -159,8 +198,7 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                         logger.info(f"File uploaded: {file_name} ({size_str}), detected={detected_format}")
                     except Exception as ex:
                         logger.error(f"Error handling upload: {ex}", exc_info=True)
-                        status_label.text = f"❌ Upload error: {str(ex)}"
-                        ui.notify(f"Upload error: {str(ex)}", type="negative")
+                        reject_upload(file_name, f"Upload error: {str(ex)}")
                 
                 from file_loader import FileLoader
                 loader = FileLoader()
@@ -179,7 +217,8 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                 file_upload = ui.upload(
                     label=f"Drop file or click to browse (Supports: {len(supported_formats)} formats)",
                     auto_upload=False,
-                    on_upload=handle_upload
+                    on_upload=handle_upload,
+                    on_rejected=handle_rejected
                 ).classes("w-full")
                 
                 formats_list = sorted(supported_formats)
@@ -476,17 +515,6 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                             if 'storage' in refresh_callbacks:
                                 refresh_callbacks['storage']()
                             
-                            try:
-                                if Path(temp_path).exists():
-                                    Path(temp_path).unlink()
-                            except:
-                                pass
-                            
-                            uploaded_file_info["name"] = None
-                            uploaded_file_info["content"] = None
-                            uploaded_file_info["temp_path"] = None
-                            file_info_label.visible = False
-                            process_button.set_enabled(False)
                         else:
                             # Prefer the specific reason from the app (e.g. memory_limit)
                             detailed = getattr(app, "last_error", None)
@@ -508,7 +536,7 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                             )
                             show_results(False, file_name, error=error_msg)
                             status_label.text = f"❌ {error_msg}"
-                            ui.notify(error_msg, type="negative", timeout=8)
+                            ui.notify(error_msg, type="negative", timeout=8000)
                     except Exception as e:
                         logger.error(f"Error processing file: {e}", exc_info=True)
                         if 'progress_card' in locals():
@@ -517,10 +545,10 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                         status_label.text = f"❌ Error: {str(e)}"
                         ui.notify(f"Error: {str(e)}", type="negative")
                     finally:
-                        process_button.set_enabled(True)
-                        convert_button.set_enabled(True)
-                        plotly_button.set_enabled(True)
+                        # Clear both processed and invalid files from the queue.
                         file_upload.set_enabled(True)
+                        file_info_label.visible = False
+                        reset_uploader()
                 
                 process_button.on_click(process_file)
                 convert_button.on_click(convert_csv_to_duckdb)
