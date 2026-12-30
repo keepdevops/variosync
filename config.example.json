@@ -5,11 +5,12 @@
     "cache_size": 1000,
     "thread_count": 4,
     "storage_backend": "local",
-    "storage_bucket": null
+    "storage_bucket": null,
+    "storage_endpoint": null,
+    "export_all_file_limit": 5000
   },
   "Display": {
     "rows_per_page": 100,
-    "auto_refresh": 0,
     "theme": "default",
     "font_size": 10
   },
@@ -25,9 +26,7 @@
     "file": "variosync.log"
   },
   "Performance": {
-    "enable_monitoring": true,
-    "memory_limit": 1024,
-    "cpu_limit": 80
+    "memory_limit": 1024
   },
   "Supabase": {
     "url": "https://your-project.supabase.co",
@@ -36,9 +35,10 @@
     "require_supabase": false
   },
   "Authentication": {
+    "method": "supabase",
     "license_key_format": "uuid",
-    "enforce_payment": false,
+    "enforce_payment": true,
     "require_license_validation": false,
-    "development_mode": true
+    "development_mode": false
   }
 }

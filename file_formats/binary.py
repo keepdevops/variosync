@@ -49,16 +49,41 @@ class BinaryFormatHandlers:
     
     @staticmethod
     def load_duckdb(file_path: str, table_name: str = "time_series_data") -> List[Dict[str, Any]]:
-        """Load data from DuckDB file."""
+        """Load data from DuckDB file.
+
+        Prefers ``table_name`` (default ``time_series_data``). If that table is
+        missing, falls back to the first user table in the database.
+        """
         try:
             import duckdb
             
             conn = duckdb.connect(file_path)
-            result = conn.execute(f"SELECT * FROM {table_name}").fetchall()
-            columns = [desc[0] for desc in conn.execute(f"SELECT * FROM {table_name}").description]
-            
-            records = [dict(zip(columns, row)) for row in result]
-            conn.close()
+            try:
+                tables = [
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT table_name FROM information_schema.tables "
+                        "WHERE table_schema = 'main' ORDER BY table_name"
+                    ).fetchall()
+                ]
+                if table_name not in tables:
+                    if not tables:
+                        logger.error(f"No tables found in DuckDB file: {file_path}")
+                        return []
+                    logger.warning(
+                        f"Table '{table_name}' not found in {file_path}; "
+                        f"using first table '{tables[0]}'"
+                    )
+                    table_name = tables[0]
+
+                result = conn.execute(f'SELECT * FROM "{table_name}"').fetchall()
+                columns = [
+                    desc[0]
+                    for desc in conn.execute(f'SELECT * FROM "{table_name}" LIMIT 0').description
+                ]
+                records = [dict(zip(columns, row)) for row in result]
+            finally:
+                conn.close()
             
             logger.info(f"Loaded {len(records)} records from DuckDB file")
             return records

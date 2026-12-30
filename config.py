@@ -58,11 +58,13 @@ class Config:
                 "csv_dir": "data",
                 "cache_size": 1000,
                 "thread_count": 4,
-                "storage_backend": "local"
+                "storage_backend": "local",
+                "storage_bucket": None,
+                "storage_endpoint": None,
+                "export_all_file_limit": 5000,
             },
             "Display": {
                 "rows_per_page": 100,
-                "auto_refresh": 0,
                 "theme": "default",
                 "font_size": 10
             },
@@ -78,9 +80,7 @@ class Config:
                 "file": "variosync.log"
             },
             "Performance": {
-                "enable_monitoring": True,
-                "memory_limit": 1024,
-                "cpu_limit": 80
+                "memory_limit": 1024
             }
         }
     
@@ -106,6 +106,13 @@ class Config:
             self.config["Data"]["storage_endpoint"] = os.getenv("AWS_ENDPOINT_URL")
         if os.getenv("DATA_STORAGE_BACKEND"):
             self.config["Data"]["storage_backend"] = os.getenv("DATA_STORAGE_BACKEND")
+        if os.getenv("VARIOSYNC_EXPORT_ALL_LIMIT"):
+            try:
+                self.config["Data"]["export_all_file_limit"] = int(
+                    os.getenv("VARIOSYNC_EXPORT_ALL_LIMIT")
+                )
+            except ValueError:
+                logger.warning("Invalid VARIOSYNC_EXPORT_ALL_LIMIT; ignoring")
     
     def get(self, key: str, default: Any = None) -> Any:
         """

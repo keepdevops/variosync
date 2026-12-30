@@ -45,45 +45,27 @@ def create_storage_card(panels_grid):
 
             def _load_records_from_storage_key(app, file_key: str):
                 """Load one storage object into a list of records."""
-                file_data = app.storage.load(file_key)
-                if not file_data:
-                    return []
-                temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=Path(file_key).suffix)
-                temp_file.write(file_data)
-                temp_file.close()
-                try:
-                    loader = FileLoader()
-                    records = loader.load(temp_file.name) or []
-                    return records
-                finally:
-                    try:
-                        os.unlink(temp_file.name)
-                    except OSError:
-                        pass
+                from storage_export import load_records_from_storage_key
+                return load_records_from_storage_key(app.storage, file_key)
 
-            def _load_all_stored_records(app, limit: int = 500):
-                """Combine records from stored JSON (and other) files."""
-                import json as _json
-                combined = []
-                keys = app.storage.list_keys()[:limit]
-                for key in keys:
-                    try:
-                        if key.lower().endswith(".json"):
-                            raw = app.storage.load(key)
-                            if not raw:
-                                continue
-                            payload = _json.loads(raw.decode("utf-8"))
-                            if isinstance(payload, list):
-                                combined.extend(payload)
-                            elif isinstance(payload, dict):
-                                combined.append(payload)
-                        else:
-                            combined.extend(_load_records_from_storage_key(app, key))
-                    except Exception as e:
-                        logger.warning(f"Skipping storage key {key}: {e}")
-                return combined
+            def _load_all_stored_records(app, limit: int | None = None):
+                """Combine records from stored files; returns (records, meta)."""
+                from storage_export import load_all_stored_records
+                cfg = app.config.config if getattr(app, "config", None) else None
+                return load_all_stored_records(app.storage, limit=limit, config=cfg)
 
-            def _show_export_dialog(title: str, records: list, default_name: str = "variosync_export"):
+            def _zip_directory(dir_path: str) -> str:
+                """Zip a directory (e.g. Zarr store) and return the .zip path."""
+                import zipfile
+                zip_path = f"{dir_path.rstrip('/')}.zip"
+                with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
+                    root = Path(dir_path)
+                    for file_path in root.rglob("*"):
+                        if file_path.is_file():
+                            zf.write(file_path, arcname=str(file_path.relative_to(root.parent)))
+                return zip_path
+
+            def _show_export_dialog(title: str, records: list, default_name: str = "variosync_export", notice: str | None = None):
                 """Shared export-format dialog for one or many records."""
                 if not records:
                     ui.notify("No records to export", type="warning")
@@ -91,9 +73,12 @@ def create_storage_card(panels_grid):
 
                 from file_exporter import FileExporter
                 import base64
+                import shutil
 
                 with ui.dialog() as download_dialog, ui.card().classes("w-full max-w-lg"):
                     ui.label(title).classes("text-xl font-semibold mb-4")
+                    if notice:
+                        ui.label(notice).classes("text-sm text-orange-700 mb-2")
                     ui.label(f"Found {len(records)} records. Choose export format:").classes("text-sm mb-4")
 
                     all_formats = FileExporter.get_supported_formats()
@@ -105,6 +90,8 @@ def create_storage_card(panels_grid):
                     status_label = ui.label("Ready to download").classes("text-sm mb-4")
 
                     def download_file():
+                        temp_path = None
+                        zip_path = None
                         try:
                             export_format = format_select.value
                             status_label.text = f"⏳ Exporting to {export_format.upper()}..."
@@ -129,10 +116,18 @@ def create_storage_card(panels_grid):
 
                             success = FileExporter.export(records, temp_path, export_format, **export_kwargs)
                             if success:
-                                with open(temp_path, "rb") as f:
+                                download_path = temp_path
+                                mime_type = format_info["mime"] if format_info else "application/octet-stream"
+                                # Zarr writes a directory — zip it for browser download
+                                if export_format == "zarr" or Path(temp_path).is_dir():
+                                    zip_path = _zip_directory(temp_path)
+                                    download_path = zip_path
+                                    output_filename = f"{default_name}.zarr.zip"
+                                    mime_type = "application/zip"
+
+                                with open(download_path, "rb") as f:
                                     export_data = f.read()
                                 b64_data = base64.b64encode(export_data).decode()
-                                mime_type = format_info["mime"] if format_info else "application/octet-stream"
                                 data_url = f"data:{mime_type};base64,{b64_data}"
                                 ui.run_javascript(f'''
                                     const link = document.createElement('a');
@@ -148,14 +143,22 @@ def create_storage_card(panels_grid):
                             else:
                                 status_label.text = "❌ Export failed. Check logs."
                                 ui.notify("Export failed", type="negative")
-                            try:
-                                os.unlink(temp_path)
-                            except OSError:
-                                pass
                         except Exception as e:
                             logger.error(f"Error downloading file: {e}", exc_info=True)
                             status_label.text = f"❌ Error: {str(e)}"
                             ui.notify(f"Error: {str(e)}", type="negative")
+                        finally:
+                            for cleanup in (temp_path, zip_path):
+                                if not cleanup:
+                                    continue
+                                try:
+                                    p = Path(cleanup)
+                                    if p.is_dir():
+                                        shutil.rmtree(p, ignore_errors=True)
+                                    elif p.exists():
+                                        p.unlink()
+                                except OSError:
+                                    pass
 
                     ui.button("Download", icon="download", on_click=download_file).props("color=primary")
                     ui.button("Cancel", on_click=download_dialog.close).props("flat")
@@ -199,14 +202,23 @@ def create_storage_card(panels_grid):
                     if not app or not app.storage:
                         ui.notify("Storage not available", type="negative")
                         return
-                    records = _load_all_stored_records(app)
+                    records, meta = _load_all_stored_records(app)
                     if not records:
                         ui.notify("No stored records to export", type="warning")
                         return
+                    notice = None
+                    if meta.get("truncated"):
+                        notice = (
+                            f"⚠️ Export limited to the first {meta['scanned']} of "
+                            f"{meta['total_keys']} storage files (safety cap {meta['limit']}). "
+                            "Narrow storage or raise the cap to include the rest."
+                        )
+                        ui.notify(notice, type="warning", timeout=8)
                     _show_export_dialog(
                         "📦 Export all stored records",
                         records,
                         default_name="variosync_all_records",
+                        notice=notice,
                     )
                 except Exception as e:
                     logger.error(f"Error exporting all records: {e}", exc_info=True)

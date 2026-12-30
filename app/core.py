@@ -48,9 +48,13 @@ class VariosyncApp:
         storage_backend = data_config.get("storage_backend", "local")
         storage_bucket = data_config.get("storage_bucket")
         storage_base_path = data_config.get("csv_dir", "data")
-        # Wasabi/S3-compatible endpoints come from env (AWS_ENDPOINT_URL)
+        # Wasabi/S3-compatible endpoints: env wins, then Data.storage_endpoint
         import os
-        endpoint_url = os.getenv("AWS_ENDPOINT_URL") or os.getenv("WASABI_ENDPOINT")
+        endpoint_url = (
+            os.getenv("AWS_ENDPOINT_URL")
+            or os.getenv("WASABI_ENDPOINT")
+            or data_config.get("storage_endpoint")
+        )
         
         self.storage = StorageFactory.create(
             backend_type=storage_backend,
@@ -92,9 +96,26 @@ class VariosyncApp:
             from pathlib import Path
             
             # Check if file exists
-            if not Path(file_path).exists():
+            path = Path(file_path)
+            if not path.exists():
                 logger.error(f"File not found: {file_path}")
                 return False
+
+            # Enforce Performance.memory_limit as a max input file size (MB).
+            perf = self.config.get("Performance", {}) or {}
+            memory_limit_mb = perf.get("memory_limit")
+            if memory_limit_mb is not None:
+                try:
+                    limit_mb = float(memory_limit_mb)
+                    size_mb = path.stat().st_size / (1024 * 1024)
+                    if size_mb > limit_mb:
+                        logger.error(
+                            f"File {file_path} is {size_mb:.2f} MB, exceeds "
+                            f"Performance.memory_limit={limit_mb} MB"
+                        )
+                        return False
+                except (TypeError, ValueError, OSError) as e:
+                    logger.warning(f"Could not enforce memory_limit: {e}")
             
             loader = FileLoader()
             records = loader.load(file_path, file_format)

@@ -60,13 +60,36 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                         file_info_label.text = f"📄 {file_name} • {size_str} • Ready to process"
                         file_info_label.visible = True
                         format_selector.visible = True
-                        
-                        detected_format = loader.detect_format(file_name)
+
+                        # Detect from temp path so .txt Stooq content can be sniffed
+                        detected_format = loader.detect_format(str(temp_file))
+                        if not detected_format:
+                            detected_format = loader.detect_format(file_name)
                         if detected_format:
-                            for i, opt in enumerate(format_options):
+                            for opt in format_options:
                                 if opt == detected_format:
                                     format_selector.value = opt
                                     break
+
+                        # Hint when a .txt may be Stooq or plain tabular
+                        lower_name = file_name.lower()
+                        if lower_name.endswith(".txt"):
+                            if detected_format == "stooq":
+                                format_hint.text = (
+                                    "Detected Stooq-style .txt — format set to stooq. "
+                                    "Record type set to financial (time_series also works)."
+                                )
+                                record_type.value = "financial"
+                            else:
+                                format_hint.text = (
+                                    "Plain .txt — tab/CSV-like series (record type set to "
+                                    "time_series). For Stooq exports, choose format stooq "
+                                    "(or name the file *stooq*.txt)."
+                                )
+                                record_type.value = "time_series"
+                            format_hint.visible = True
+                        else:
+                            format_hint.visible = False
                         
                         process_button.set_enabled(True)
                         plotly_button.set_enabled(True)
@@ -76,7 +99,7 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                         else:
                             convert_button.set_enabled(False)
                         
-                        logger.info(f"File uploaded: {file_name} ({size_str})")
+                        logger.info(f"File uploaded: {file_name} ({size_str}), detected={detected_format}")
                     except Exception as ex:
                         logger.error(f"Error handling upload: {ex}", exc_info=True)
                         status_label.text = f"❌ Upload error: {str(ex)}"
@@ -93,6 +116,8 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                     value="Auto-detect"
                 ).classes("w-full")
                 format_selector.visible = False
+                format_hint = ui.label("").classes("text-xs text-amber-700")
+                format_hint.visible = False
                 
                 file_upload = ui.upload(
                     label=f"Drop file or click to browse (Supports: {len(supported_formats)} formats)",

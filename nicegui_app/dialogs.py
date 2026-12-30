@@ -1168,11 +1168,14 @@ def show_settings_dialog():
                         ).classes("w-full")
                         
                         memory_limit_input = ui.number(
-                            label="Memory Limit (MB)",
+                            label="Max input file size (MB)",
                             value=app.config.get('Performance', {}).get('memory_limit', 1024),
-                            min=256,
+                            min=1,
                             max=8192
                         ).classes("w-full")
+                        ui.label(
+                            "Enforced on process/load: files larger than this are rejected."
+                        ).classes("text-xs text-gray-500")
             
             # Save button
             def save_settings():

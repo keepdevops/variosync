@@ -10,8 +10,8 @@ VarioSync loads series from common file types, validates and normalizes records 
 ## What it does
 
 - Load `time_series` or `financial` (OHLCV) records
-- Accept nested JSON **or** flat tabular rows (Parquet, Feather, DuckDB, XLSX, SQLite, CSV with empty cells); map non-timestamp fields into `measurements`
-- Normalize timestamps to ISO 8601 and validate before save
+- Accept nested JSON **or** flat tabular rows (Parquet, Feather, DuckDB, XLSX, SQLite, CSV with empty cells); map flat non-timestamp fields into `measurements` (records that already have a non-empty `measurements` object pass through unchanged)
+- Normalize timestamps to ISO 8601 (offset/`Z` → UTC) and validate before save
 - Convert between supported formats via `FileLoader`, `FileExporter`, and `FormatConverter` (also exposed as CLI `--convert`)
 - Persist through `StorageFactory`: **local** filesystem (default), **S3**, or **Wasabi**
 - Optional NiceGUI UI for upload, storage browse, multi-record export, and visualization
@@ -66,7 +66,11 @@ pip install -r requirements.txt
 cp config.example.json config.json
 ```
 
-For local use without cloud auth, set in `config.json`:
+`config.example.json` ships **secure defaults**: `Authentication.development_mode: false` and `enforce_payment: true`. `install.sh` copies that file as-is and does **not** enable local bypass.
+
+### Local / development mode (opt-in)
+
+For local CLI use without Supabase auth, edit `config.json`:
 
 - `Data.storage_backend`: `"local"`
 - `Authentication.development_mode`: `true`
@@ -134,7 +138,7 @@ python3 run_nicegui.py
 
 Default URL: `http://0.0.0.0:8080` (override with `PORT` / `NICEGUI_PORT` and `HOST` / `NICEGUI_HOST`).
 
-The dashboard loads Gridstack and Plotly from public CDNs, so it needs network access for those assets. Storage browser can export a single file or **Export all** combined records (including DuckDB).
+The dashboard loads Gridstack and Plotly from public CDNs, so it needs network access for those assets. Storage browser can export a single file or **Export all** combined records (including DuckDB). Export-all uses `Data.export_all_file_limit` / `VARIOSYNC_EXPORT_ALL_LIMIT` and warns in the UI when truncated. Zarr exports download as a `.zarr.zip` archive. Stooq `.txt` uploads are sniffed and the format selector is set to `stooq` automatically when headers look like Stooq.
 
 ## Docker
 
@@ -154,9 +158,14 @@ Copy `config.example.json` to `config.json`. Important keys:
 - `Data.storage_backend` — `local` | `s3` | `wasabi`
 - `Data.csv_dir` — local data directory
 - `Data.storage_bucket` — object-store bucket when using S3/Wasabi
+- `Data.storage_endpoint` — S3-compatible endpoint (Wasabi etc.); overridden by `AWS_ENDPOINT_URL` / `WASABI_ENDPOINT` when set
+- `Data.export_all_file_limit` — max storage files scanned by dashboard **Export all** (default 5000); overridden by `VARIOSYNC_EXPORT_ALL_LIMIT`. The UI warns when the cap truncates the scan.
 - `Logging.level`, `Logging.file`
+- `Performance.memory_limit` — **enforced** max input file size in MB for process/load (settings label: “Max input file size”). Oversized files are rejected with a clear error.
 - `Supabase.url`, `Supabase.key`, `Supabase.require_supabase` — optional cloud auth/DB
-- `Authentication.development_mode`, `Authentication.enforce_payment`, `Authentication.require_license_validation`
+- `Authentication.development_mode` (opt-in local bypass; default **false**), `enforce_payment` (default **true**), `require_license_validation`
+
+Unused keys removed (not read by the app): `Display.auto_refresh`, `Performance.enable_monitoring`, `Performance.cpu_limit`.
 
 JSON Schema: `config.schema.json`. Example: `config.example.json`.
 

@@ -91,6 +91,8 @@ ok "Dependencies installed"
 if [[ ! -f "config.json" ]]; then
     cp config.example.json config.json
     ok "config.json created from config.example.json — edit it to set credentials"
+    warn "Auth defaults are secure (development_mode=false, enforce_payment=true)."
+    warn "For local CLI without Supabase, set Authentication.development_mode=true and enforce_payment=false in config.json."
 else
     ok "config.json already exists"
 fi
