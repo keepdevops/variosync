@@ -5,7 +5,8 @@ from __future__ import annotations
 
 import json
 import math
-from typing import Any, Dict, Iterable, List, Optional
+from typing import Any, Dict, List
+
 
 # Fields that stay at the top level of a nested VarioSync record.
 RESERVED_KEYS = {
@@ -75,36 +76,45 @@ def serialize_nested(value: Any) -> Any:
     return value
 
 
+def is_nested_record(record: Dict[str, Any]) -> bool:
+    """
+    True when the record already has a non-empty measurements object.
+
+    An empty ``measurements: {}`` (sometimes emitted by loaders around flat
+    OHLCV columns) is treated as flat so those columns can still be mapped.
+    """
+    measurements = record.get("measurements")
+    return isinstance(measurements, dict) and len(measurements) > 0
+
+
 def normalize_to_nested_record(record: Dict[str, Any]) -> Dict[str, Any]:
     """
-    Convert a flat tabular row (or already-nested record) into the nested
-    VarioSync shape: series_id, timestamp, measurements{...}, optional metadata/format.
+    Convert a flat tabular row into the nested VarioSync shape.
 
-    Preserves existing nested JSON records. Maps measurement_* columns and other
-    non-reserved fields into measurements. Drops empty/NaN measurement values.
+    Records that already have a ``measurements`` dict are returned unchanged
+    (no type coercion, no dropped or moved fields). Flat rows map
+    ``measurement_*`` columns and other non-reserved fields into measurements.
+    Empty/NaN measurement values are dropped for flat rows only.
+
+    A missing ``series_id`` is not invented as ``UNKNOWN``: flat rows may copy
+    ``ticker`` → ``series_id`` when present; otherwise ``series_id`` stays
+    absent so validation fails as before.
     """
     if not isinstance(record, dict):
         raise TypeError("Record must be a dictionary")
 
+    # Already-nested records pass through unchanged.
+    if is_nested_record(record):
+        return record
+
     out: Dict[str, Any] = dict(record)
 
-    if "series_id" not in out and out.get("ticker"):
+    if "series_id" not in out and out.get("ticker") is not None and not is_missing(out.get("ticker")):
         out["series_id"] = str(out["ticker"])
-    if "timestamp" not in out and out.get("date") is not None:
+    if "timestamp" not in out and out.get("date") is not None and not is_missing(out.get("date")):
         out["timestamp"] = str(out["date"])
 
     measurements: Dict[str, Any] = {}
-    existing = out.get("measurements")
-    if isinstance(existing, dict):
-        for key, value in existing.items():
-            coerced = coerce_measurement_value(value)
-            if is_valid_measurement(coerced):
-                measurements[str(key)] = coerced
-    elif existing is not None and not is_missing(existing):
-        # Unexpected non-dict measurements — stash as a single value.
-        coerced = coerce_measurement_value(existing)
-        if is_valid_measurement(coerced):
-            measurements["value"] = coerced
 
     for key, value in list(out.items()):
         if key in RESERVED_KEYS:
@@ -119,12 +129,18 @@ def normalize_to_nested_record(record: Dict[str, Any]) -> Dict[str, Any]:
         if is_valid_measurement(coerced):
             measurements[str(key)] = coerced
 
-    # Rebuild top-level reserved fields only.
     nested: Dict[str, Any] = {
-        "series_id": str(out.get("series_id") or out.get("ticker") or "UNKNOWN"),
-        "timestamp": out.get("timestamp", ""),
         "measurements": measurements,
     }
+    # Preserve series_id only when present (or mapped from ticker above).
+    # Do not invent UNKNOWN — missing series_id fails validation as before.
+    if "series_id" in out and out["series_id"] is not None and not is_missing(out["series_id"]):
+        nested["series_id"] = str(out["series_id"])
+    if "timestamp" in out:
+        nested["timestamp"] = out.get("timestamp", "")
+    elif "date" in out:
+        nested["timestamp"] = out.get("date", "")
+
     if "format" in out and out["format"] is not None:
         nested["format"] = out["format"]
     if "metadata" in out and out["metadata"] is not None and not is_missing(out["metadata"]):
@@ -135,18 +151,17 @@ def normalize_to_nested_record(record: Dict[str, Any]) -> Dict[str, Any]:
             except json.JSONDecodeError:
                 pass
         nested["metadata"] = meta
-    if "ticker" in out and out["ticker"] is not None:
-        nested.setdefault("format", nested.get("format"))
-        # Keep ticker only as alias inside metadata if useful; series_id is canonical.
+    if "ticker" in out and out["ticker"] is not None and not is_missing(out["ticker"]):
         if not isinstance(nested.get("metadata"), dict):
             nested["metadata"] = nested.get("metadata") or {}
         if isinstance(nested["metadata"], dict):
             nested["metadata"].setdefault("ticker", str(out["ticker"]))
 
-    if isinstance(nested.get("timestamp"), (int, float)):
-        nested["timestamp"] = str(nested["timestamp"])
-    elif nested.get("timestamp") is not None:
-        nested["timestamp"] = str(nested["timestamp"])
+    if "timestamp" in nested:
+        if isinstance(nested.get("timestamp"), (int, float)):
+            nested["timestamp"] = str(nested["timestamp"])
+        elif nested.get("timestamp") is not None:
+            nested["timestamp"] = str(nested["timestamp"])
 
     return nested
 

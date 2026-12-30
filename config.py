@@ -58,11 +58,12 @@ class Config:
                 "csv_dir": "data",
                 "cache_size": 1000,
                 "thread_count": 4,
-                "storage_backend": "local"
+                "storage_backend": "local",
+                "storage_bucket": None,
+                "storage_endpoint": None,
             },
             "Display": {
                 "rows_per_page": 100,
-                "auto_refresh": 0,
                 "theme": "default",
                 "font_size": 10
             },
@@ -78,9 +79,7 @@ class Config:
                 "file": "variosync.log"
             },
             "Performance": {
-                "enable_monitoring": True,
-                "memory_limit": 1024,
-                "cpu_limit": 80
+                "memory_limit": 1024
             }
         }
     

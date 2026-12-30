@@ -48,9 +48,13 @@ class VariosyncApp:
         storage_backend = data_config.get("storage_backend", "local")
         storage_bucket = data_config.get("storage_bucket")
         storage_base_path = data_config.get("csv_dir", "data")
-        # Wasabi/S3-compatible endpoints come from env (AWS_ENDPOINT_URL)
+        # Wasabi/S3-compatible endpoints: env wins, then Data.storage_endpoint
         import os
-        endpoint_url = os.getenv("AWS_ENDPOINT_URL") or os.getenv("WASABI_ENDPOINT")
+        endpoint_url = (
+            os.getenv("AWS_ENDPOINT_URL")
+            or os.getenv("WASABI_ENDPOINT")
+            or data_config.get("storage_endpoint")
+        )
         
         self.storage = StorageFactory.create(
             backend_type=storage_backend,

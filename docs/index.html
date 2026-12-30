@@ -115,7 +115,7 @@
             <span class="mark" aria-hidden="true"></span>
             <div>
               <h3>Offline CLI and conversion</h3>
-              <p>With <code>storage_backend: local</code> and <code>development_mode</code> (or auth disabled), the CLI and format conversion can process files without cloud services. Full offline dashboard use is not supported while CDN scripts are required.</p>
+              <p>With <code>storage_backend: local</code> and an opt-in <code>development_mode</code> (default is off; payment enforcement is on in <code>config.example.json</code>), the CLI and format conversion can process files without cloud services. Full offline dashboard use is not supported while CDN scripts are required.</p>
             </div>
           </li>
         </ul>
@@ -222,7 +222,8 @@
 pip install -r requirements.txt
 cp config.example.json config.json
 
-<span class="cmt"># In config.json, for local use without cloud auth:</span>
+<span class="cmt"># config.example.json defaults are secure (development_mode=false, enforce_payment=true).</span>
+<span class="cmt"># For local use without cloud auth, opt in by editing config.json:</span>
 <span class="cmt">#   Data.storage_backend = "local"</span>
 <span class="cmt">#   Authentication.development_mode = true</span>
 <span class="cmt">#   Authentication.enforce_payment = false</span>
@@ -246,9 +247,10 @@ FormatConverter.convert(
     output_format="parquet",
 )</code></pre>
         <p class="quick-note">
-          Auth: the CLI authenticates only when you pass <code>--license-key</code> (optional <code>--required-hours</code>). Without that flag, processing and conversion run without a license check.
+          Auth: the CLI authenticates only when you pass <code>--license-key</code> (optional <code>--required-hours</code>). Without that flag, processing and conversion run without a license check. Example config keeps <code>development_mode</code> false and <code>enforce_payment</code> true—enable local bypass only if you opt in.
           Schema for config files: <code>config.schema.json</code> (example: <code>config.example.json</code>).
-          Wasabi / S3-compatible endpoints: set <code>AWS_ENDPOINT_URL</code> (or <code>WASABI_ENDPOINT</code>).
+          Wasabi / S3-compatible endpoints: set <code>AWS_ENDPOINT_URL</code> (or <code>WASABI_ENDPOINT</code>), or <code>Data.storage_endpoint</code> in config.
+          Offset timestamps are stored as UTC. Nested records with a non-empty <code>measurements</code> object are not rewritten. Unused config keys removed: <code>auto_refresh</code>, <code>enable_monitoring</code>, <code>cpu_limit</code>.
           Docker dashboard image: build with
           <code>docker build -f Dockerfile.production -t variosync .</code>
           then run that image (it starts <code>run_nicegui.py</code>).

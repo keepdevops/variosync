@@ -12,11 +12,22 @@
         "thread_count": { "type": "integer" },
         "storage_backend": { "type": "string", "enum": ["local", "s3", "wasabi"] },
         "storage_bucket": { "type": ["string", "null"] },
-        "storage_endpoint": { "type": ["string", "null"] }
+        "storage_endpoint": {
+          "type": ["string", "null"],
+          "description": "S3-compatible endpoint (Wasabi etc.). Overridden by AWS_ENDPOINT_URL / WASABI_ENDPOINT when set."
+        }
       },
       "additionalProperties": true
     },
-    "Display": { "type": "object", "additionalProperties": true },
+    "Display": {
+      "type": "object",
+      "properties": {
+        "rows_per_page": { "type": "integer" },
+        "theme": { "type": "string" },
+        "font_size": { "type": "integer" }
+      },
+      "additionalProperties": true
+    },
     "Download": { "type": "object", "additionalProperties": true },
     "Logging": {
       "type": "object",
@@ -27,7 +38,13 @@
       },
       "additionalProperties": true
     },
-    "Performance": { "type": "object", "additionalProperties": true },
+    "Performance": {
+      "type": "object",
+      "properties": {
+        "memory_limit": { "type": "integer", "description": "Advisory memory limit (MB); shown in settings UI." }
+      },
+      "additionalProperties": true
+    },
     "Supabase": {
       "type": "object",
       "properties": {
@@ -41,10 +58,14 @@
     "Authentication": {
       "type": "object",
       "properties": {
+        "method": { "type": "string" },
         "license_key_format": { "type": "string" },
         "enforce_payment": { "type": "boolean" },
         "require_license_validation": { "type": "boolean" },
-        "development_mode": { "type": "boolean" }
+        "development_mode": {
+          "type": "boolean",
+          "description": "Opt-in local bypass of license/payment checks. Default false."
+        }
       },
       "additionalProperties": true
     }

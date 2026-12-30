@@ -49,6 +49,9 @@ class TimeSeriesProcessor:
     def normalize_timestamp(self, timestamp: Any) -> Optional[str]:
         """
         Normalize timestamp to ISO 8601 format.
+
+        Aware timestamps (Z / offset) are converted to UTC before storing.
+        Naive timestamps are kept as-is (no timezone assumed).
         
         Args:
             timestamp: Timestamp string (or value coercible to string)
@@ -57,38 +60,42 @@ class TimeSeriesProcessor:
             Normalized timestamp or None if invalid
         """
         try:
+            from datetime import timezone
+
             if timestamp is None:
                 return None
             if not isinstance(timestamp, str):
                 timestamp = str(timestamp)
 
-            # Try parsing various formats
-            formats = [
-                "%Y-%m-%dT%H:%M:%S",
-                "%Y-%m-%dT%H:%M:%S.%f",
-                "%Y-%m-%d %H:%M:%S",
-                "%Y-%m-%d",
-                "%Y%m%d"
-            ]
-            
-            parsed_dt = None
-            for fmt in formats:
-                try:
-                    parsed_dt = datetime.strptime(timestamp, fmt)
-                    break
-                except ValueError:
-                    continue
-            
+            # Prefer fromisoformat so offsets / Z are handled correctly.
+            try:
+                parsed_dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+            except ValueError:
+                parsed_dt = None
+
             if parsed_dt is None:
-                # Accept already-ISO values with timezone suffix
-                try:
-                    parsed_dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
-                    return parsed_dt.replace(tzinfo=None).isoformat()
-                except ValueError:
-                    logger.warning(f"Could not parse timestamp: {timestamp}")
-                    return None
-            
-            # Return ISO format
+                formats = [
+                    "%Y-%m-%dT%H:%M:%S",
+                    "%Y-%m-%dT%H:%M:%S.%f",
+                    "%Y-%m-%d %H:%M:%S",
+                    "%Y-%m-%d",
+                    "%Y%m%d",
+                ]
+                for fmt in formats:
+                    try:
+                        parsed_dt = datetime.strptime(timestamp, fmt)
+                        break
+                    except ValueError:
+                        continue
+
+            if parsed_dt is None:
+                logger.warning(f"Could not parse timestamp: {timestamp}")
+                return None
+
+            # Convert offset-aware timestamps to UTC, then store as naive UTC ISO.
+            if parsed_dt.tzinfo is not None:
+                parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+
             return parsed_dt.isoformat()
         except Exception as e:
             logger.error(f"Error normalizing timestamp {timestamp}: {e}")
