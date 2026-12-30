@@ -52,74 +52,81 @@ class TextFormatHandlers:
     @staticmethod
     def _normalize_csv_record(record: Dict[str, Any]) -> Dict[str, Any]:
         """
-        Normalize CSV record to VARIOSYNC format.
-        Converts flat CSV records to proper structure with measurements dict.
-        Handles both time_series and financial formats.
+        Clean a CSV row into a flat record for TimeSeriesProcessor.
+
+        - Skips empty / blank cells (so they never become None measurements)
+        - Maps price and non-price columns as top-level fields (no premature
+          ``measurements`` dict), so flat-row normalization can place them
+          into ``measurements`` consistently
+        - Does not invent ``series_id=UNKNOWN``; missing ids fail validation later
+        - Already-nested rows (non-empty measurements) pass through unchanged
         """
-        # Check if already in correct format
-        if "measurements" in record and isinstance(record["measurements"], dict):
+        # Already nested with real measurements — leave alone.
+        existing = record.get("measurements")
+        if isinstance(existing, dict) and len(existing) > 0:
             return record
-        
-        # Check if this looks like financial data (has OHLCV fields)
-        financial_fields = {"open", "high", "low", "close", "volume", "vol"}
-        has_financial_fields = any(field.lower() in {k.lower() for k in record.keys()} for field in financial_fields)
-        
-        # Identify key fields
-        key_fields = {"series_id", "timestamp", "ticker", "date"}
-        measurements = {}
-        
-        # Build normalized record
-        normalized = {}
-        
-        # Handle series_id or ticker
-        if "ticker" in record:
-            normalized["ticker"] = str(record["ticker"])
-            normalized["series_id"] = str(record["ticker"])
-        elif "series_id" in record:
-            normalized["series_id"] = str(record["series_id"])
-        else:
-            normalized["series_id"] = "UNKNOWN"
-        
-        # Handle timestamp or date
-        if "timestamp" in record:
-            normalized["timestamp"] = str(record["timestamp"])
-        elif "date" in record:
-            normalized["timestamp"] = str(record["date"])
-        else:
-            normalized["timestamp"] = ""
-        
-        # For financial data, keep OHLCV at top level as numbers
-        if has_financial_fields:
-            financial_top_level = {"open", "high", "low", "close", "volume", "vol", "openint"}
-            for key, value in record.items():
-                key_lower = key.lower()
-                if key_lower in financial_top_level:
-                    # Convert to numeric and keep at top level
-                    num_value = TextFormatHandlers._convert_to_numeric(str(value))
-                    if num_value is not None:
-                        normalized[key_lower] = num_value
-                elif key_lower not in key_fields:
-                    # Other fields go to measurements
-                    measurements[key] = TextFormatHandlers._convert_to_numeric(str(value))
-        else:
-            # For time-series data, put all non-key fields in measurements
-            for key, value in record.items():
-                if key.lower() not in key_fields:
-                    measurements[key] = TextFormatHandlers._convert_to_numeric(str(value))
-        
-        # Add measurements (even if empty, it's required)
-        normalized["measurements"] = measurements
-        
-        # Preserve other metadata
-        for key in ["format", "metadata"]:
-            if key in record:
-                normalized[key] = record[key]
-        
-        return normalized
+
+        key_aliases = {
+            "series_id": "series_id",
+            "ticker": "ticker",
+            "timestamp": "timestamp",
+            "date": "date",
+            "format": "format",
+            "metadata": "metadata",
+        }
+        # OHLCV aliases normalized to lowercase canonical names
+        price_aliases = {
+            "open": "open",
+            "o": "open",
+            "high": "high",
+            "h": "high",
+            "low": "low",
+            "l": "low",
+            "close": "close",
+            "c": "close",
+            "volume": "volume",
+            "vol": "vol",
+            "v": "vol",
+            "openint": "openint",
+        }
+
+        flat: Dict[str, Any] = {}
+        for raw_key, raw_value in record.items():
+            if raw_key == "measurements":
+                continue  # ignore empty measurements from prior passes
+            if raw_value is None:
+                continue
+            text = str(raw_value).strip() if not isinstance(raw_value, (int, float, bool)) else raw_value
+            if isinstance(text, str) and text == "":
+                continue  # drop empty cells
+
+            key_lower = str(raw_key).strip().lower()
+            if key_lower in key_aliases:
+                canon = key_aliases[key_lower]
+                flat[canon] = str(raw_value).strip() if canon != "metadata" else raw_value
+                continue
+            if key_lower in price_aliases:
+                num = TextFormatHandlers._convert_to_numeric(str(raw_value))
+                if num is not None:
+                    flat[price_aliases[key_lower]] = num
+                continue
+            # Other columns: coerce numeric when possible, skip empties
+            coerced = TextFormatHandlers._convert_to_numeric(str(raw_value))
+            if coerced is None:
+                continue
+            flat[str(raw_key).strip()] = coerced
+
+        # Convenience: ticker → series_id when series_id absent
+        if "series_id" not in flat and flat.get("ticker"):
+            flat["series_id"] = str(flat["ticker"])
+        if "timestamp" not in flat and flat.get("date") is not None:
+            flat["timestamp"] = str(flat["date"])
+
+        return flat
     
     @staticmethod
     def load_csv(file_path: str, has_header: bool = True) -> List[Dict[str, Any]]:
-        """Load data from CSV file and normalize to VARIOSYNC format."""
+        """Load data from CSV file as flat rows (empty cells dropped)."""
         try:
             records = []
             
@@ -128,22 +135,19 @@ class TextFormatHandlers:
                 
                 if has_header:
                     for row in reader:
-                        # Convert flat CSV row to normalized format
                         normalized = TextFormatHandlers._normalize_csv_record(dict(row))
-                        records.append(normalized)
+                        if normalized:
+                            records.append(normalized)
                 else:
-                    headers = ["series_id", "timestamp"]
                     for row in reader:
-                        if len(row) >= 2:
-                            record = {
-                                "series_id": row[0],
-                                "timestamp": row[1],
-                                "measurements": {}
-                            }
-                            for i, value in enumerate(row[2:], start=2):
-                                header = f"col_{i}" if i < len(headers) else f"measurement_{i-2}"
-                                record["measurements"][header] = TextFormatHandlers._convert_to_numeric(value)
-                            records.append(record)
+                        if len(row) < 2:
+                            continue
+                        raw = {"series_id": row[0], "timestamp": row[1]}
+                        for i, value in enumerate(row[2:], start=0):
+                            raw[f"value_{i}"] = value
+                        normalized = TextFormatHandlers._normalize_csv_record(raw)
+                        if normalized:
+                            records.append(normalized)
             
             logger.info(f"Loaded {len(records)} records from CSV file")
             return records
