@@ -14,6 +14,8 @@ logger = get_logger()
 
 class FormatConverter:
     """Converts time-series data between different file formats."""
+
+    last_error: Optional[str] = None
     
     @staticmethod
     def detect_format_from_path(file_path: str) -> Optional[str]:
@@ -93,6 +95,7 @@ class FormatConverter:
         output_path: str,
         input_format: Optional[str] = None,
         output_format: Optional[str] = None,
+        max_file_size_mb: Optional[float] = None,
         **kwargs
     ) -> bool:
         """
@@ -103,6 +106,7 @@ class FormatConverter:
             output_path: Path to output file
             input_format: Input format (auto-detected if None)
             output_format: Output format (auto-detected from extension if None)
+            max_file_size_mb: Optional max input size (MB); rejects oversized files
             **kwargs: Format-specific options passed to exporter
             
         Returns:
@@ -113,6 +117,15 @@ class FormatConverter:
             >>> FormatConverter.convert("data.json", "data.gz", output_format="gzip", base_format="json")
         """
         try:
+            from file_limits import check_file_size_limit
+
+            size_error = check_file_size_limit(input_path, max_file_size_mb)
+            if size_error:
+                logger.error(size_error)
+                FormatConverter.last_error = size_error
+                return False
+            FormatConverter.last_error = None
+
             # Detect input format if not provided
             if input_format is None:
                 input_format = FormatConverter.detect_format_from_path(input_path)
@@ -151,7 +164,8 @@ class FormatConverter:
             return success
             
         except Exception as e:
-            logger.error(f"Error converting file formats: {e}")
+            FormatConverter.last_error = f"Error converting file formats: {e}"
+            logger.error(FormatConverter.last_error)
             return False
     
     @staticmethod

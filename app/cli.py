@@ -91,14 +91,17 @@ def main():
             logger.error(f"Source file not found: {source}")
             sys.exit(1)
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        perf = app.config.get("Performance", {}) or {}
         success = FormatConverter.convert(
             source,
             dest,
             input_format=input_format,
             output_format=args.output_format,
+            max_file_size_mb=perf.get("memory_limit"),
         )
         if not success:
-            logger.error("Conversion failed")
+            detail = getattr(FormatConverter, "last_error", None) or "Conversion failed"
+            logger.error(detail)
             sys.exit(1)
         logger.info(f"Converted {source} -> {dest}")
     
@@ -106,7 +109,8 @@ def main():
     if args.process_file:
         success = app.process_data_file(args.process_file, args.record_type, input_format)
         if not success:
-            logger.error("Failed to process file")
+            detail = getattr(app, "last_error", None) or "Failed to process file"
+            logger.error(detail)
             sys.exit(1)
         
         # Consume hours if authenticated

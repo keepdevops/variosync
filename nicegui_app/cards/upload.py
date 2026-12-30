@@ -30,32 +30,89 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
             with ui.column().classes("w-full gap-4"):
                 uploaded_file_info = {"name": None, "content": None, "temp_path": None}
                 
-                def handle_upload(e):
-                    """Handle file upload."""
+                async def handle_upload(e):
+                    """Handle file upload (supports SmallFileUpload and LargeFileUpload)."""
                     try:
-                        if hasattr(e, 'file'):
-                            file_content = e.file._data
-                            file_name = e.file.name
+                        from file_limits import check_file_size_limit
+
+                        file_obj = getattr(e, "file", None)
+                        if file_obj is not None:
+                            file_name = getattr(file_obj, "name", None) or "unknown"
+                            # Prefer size() — works for both small and large uploads
+                            try:
+                                file_size = int(file_obj.size())
+                            except Exception:
+                                file_size = None
                         else:
-                            file_content = e.content.read() if hasattr(e, 'content') else None
-                            file_name = e.name if hasattr(e, 'name') else "unknown"
-                        
-                        if file_content is None:
-                            raise ValueError("Could not read file content from upload event")
-                        
-                        uploaded_file_info["name"] = file_name
-                        uploaded_file_info["content"] = file_content
-                        
+                            # Legacy event shape
+                            content = e.content.read() if hasattr(e, "content") else None
+                            file_name = e.name if hasattr(e, "name") else "unknown"
+                            file_size = len(content) if content is not None else None
+                            file_obj = None
+
                         temp_dir = Path(tempfile.gettempdir())
                         temp_file = temp_dir / f"variosync_{file_name}"
-                        with open(temp_file, "wb") as f:
-                            f.write(file_content)
+
+                        # Enforce memory_limit early so the UI shows the real error
+                        app = get_app_instance()
+                        limit_mb = None
+                        if app and getattr(app, "config", None):
+                            perf = app.config.get("Performance", {}) or {}
+                            limit_mb = perf.get("memory_limit")
+                        # Size known before reading body
+                        if file_size is not None and limit_mb is not None:
+                            size_mb = file_size / (1024 * 1024)
+                            try:
+                                if size_mb > float(limit_mb):
+                                    err = (
+                                        f"File is {size_mb:.2f} MB, exceeds "
+                                        f"Performance.memory_limit={float(limit_mb):g} MB"
+                                    )
+                                    status_label.text = f"❌ {err}"
+                                    file_info_label.text = f"❌ {file_name}: {err}"
+                                    file_info_label.visible = True
+                                    process_button.set_enabled(False)
+                                    ui.notify(err, type="negative", timeout=8)
+                                    logger.error(err)
+                                    return
+                            except (TypeError, ValueError):
+                                pass
+
+                        if file_obj is not None:
+                            if hasattr(file_obj, "save"):
+                                await file_obj.save(temp_file)
+                            else:
+                                data = await file_obj.read()
+                                temp_file.write_bytes(data)
+                            if file_size is None:
+                                file_size = temp_file.stat().st_size
+                        else:
+                            if content is None:
+                                raise ValueError("Could not read file content from upload event")
+                            temp_file.write_bytes(content)
+
+                        # Re-check against on-disk size (covers LargeFileUpload path)
+                        size_error = check_file_size_limit(temp_file, limit_mb)
+                        if size_error:
+                            try:
+                                temp_file.unlink(missing_ok=True)
+                            except OSError:
+                                pass
+                            status_label.text = f"❌ {size_error}"
+                            file_info_label.text = f"❌ {file_name}: {size_error}"
+                            file_info_label.visible = True
+                            process_button.set_enabled(False)
+                            ui.notify(size_error, type="negative", timeout=8)
+                            logger.error(size_error)
+                            return
+
+                        uploaded_file_info["name"] = file_name
+                        uploaded_file_info["content"] = None  # avoid holding large bodies in RAM
                         uploaded_file_info["temp_path"] = str(temp_file)
-                        
-                        file_size = len(file_content)
+
                         file_size_mb = file_size / (1024 * 1024)
                         size_str = f"{file_size_mb:.2f} MB" if file_size_mb >= 1 else f"{file_size / 1024:.2f} KB"
-                        
+
                         status_label.text = f"📁 File ready: {file_name} ({size_str})"
                         file_info_label.text = f"📄 {file_name} • {size_str} • Ready to process"
                         file_info_label.visible = True
@@ -83,22 +140,22 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                             else:
                                 format_hint.text = (
                                     "Plain .txt — tab/CSV-like series (record type set to "
-                                    "time_series). For Stooq exports, choose format stooq "
-                                    "(or name the file *stooq*.txt)."
+                                    "time_series). Stooq is detected from TICKER+DATE headers; "
+                                    "you can also choose format stooq manually."
                                 )
                                 record_type.value = "time_series"
                             format_hint.visible = True
                         else:
                             format_hint.visible = False
-                        
+
                         process_button.set_enabled(True)
                         plotly_button.set_enabled(True)
                         plotly_format_select.visible = True
-                        if file_name.lower().endswith('.csv'):
+                        if file_name.lower().endswith(".csv"):
                             convert_button.set_enabled(True)
                         else:
                             convert_button.set_enabled(False)
-                        
+
                         logger.info(f"File uploaded: {file_name} ({size_str}), detected={detected_format}")
                     except Exception as ex:
                         logger.error(f"Error handling upload: {ex}", exc_info=True)
@@ -431,13 +488,27 @@ def create_upload_card(panels_grid, refresh_callbacks=None):
                             file_info_label.visible = False
                             process_button.set_enabled(False)
                         else:
-                            error_msg = f"Processing failed for {record_type.value} mode. Check file format and ensure it contains required fields."
-                            if record_type.value == "financial":
-                                error_msg += " Financial files need: ticker/series_id, timestamp, and OHLCV fields (open, high, low, close, vol)."
-                            logger.error(f"Processing failed: {file_name}, type: {record_type.value}, format: {file_format}")
+                            # Prefer the specific reason from the app (e.g. memory_limit)
+                            detailed = getattr(app, "last_error", None)
+                            if detailed:
+                                error_msg = detailed
+                            else:
+                                error_msg = (
+                                    f"Processing failed for {record_type.value} mode. "
+                                    "Check file format and ensure it contains required fields."
+                                )
+                                if record_type.value == "financial":
+                                    error_msg += (
+                                        " Financial files need: ticker/series_id, timestamp, "
+                                        "and OHLCV fields (open, high, low, close, vol)."
+                                    )
+                            logger.error(
+                                f"Processing failed: {file_name}, type: {record_type.value}, "
+                                f"format: {file_format}, error: {error_msg}"
+                            )
                             show_results(False, file_name, error=error_msg)
-                            status_label.text = f"❌ Processing failed ({record_type.value} mode)"
-                            ui.notify(error_msg, type="negative")
+                            status_label.text = f"❌ {error_msg}"
+                            ui.notify(error_msg, type="negative", timeout=8)
                     except Exception as e:
                         logger.error(f"Error processing file: {e}", exc_info=True)
                         if 'progress_card' in locals():

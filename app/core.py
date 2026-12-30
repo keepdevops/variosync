@@ -77,6 +77,7 @@ class VariosyncApp:
         
         # Initialize data processor
         self.processor = TimeSeriesProcessor(self.storage)
+        self.last_error: Optional[str] = None
         
         logger.info("VARIOSYNC application initialized")
     
@@ -91,31 +92,28 @@ class VariosyncApp:
             
         Returns:
             True if successful
+
+        On failure, ``self.last_error`` holds a human-readable reason (also logged).
         """
+        self.last_error = None
         try:
             from pathlib import Path
+            from file_limits import check_file_size_limit
             
             # Check if file exists
             path = Path(file_path)
             if not path.exists():
-                logger.error(f"File not found: {file_path}")
+                self.last_error = f"File not found: {file_path}"
+                logger.error(self.last_error)
                 return False
 
             # Enforce Performance.memory_limit as a max input file size (MB).
             perf = self.config.get("Performance", {}) or {}
-            memory_limit_mb = perf.get("memory_limit")
-            if memory_limit_mb is not None:
-                try:
-                    limit_mb = float(memory_limit_mb)
-                    size_mb = path.stat().st_size / (1024 * 1024)
-                    if size_mb > limit_mb:
-                        logger.error(
-                            f"File {file_path} is {size_mb:.2f} MB, exceeds "
-                            f"Performance.memory_limit={limit_mb} MB"
-                        )
-                        return False
-                except (TypeError, ValueError, OSError) as e:
-                    logger.warning(f"Could not enforce memory_limit: {e}")
+            size_error = check_file_size_limit(path, perf.get("memory_limit"))
+            if size_error:
+                self.last_error = size_error
+                logger.error(size_error)
+                return False
             
             loader = FileLoader()
             records = loader.load(file_path, file_format)
@@ -124,15 +122,27 @@ class VariosyncApp:
                 # Try to provide more helpful error message
                 ext = Path(file_path).suffix.lower()
                 if ext == ".txt":
-                    logger.error(f"No records loaded from {file_path}. File might be empty, have wrong delimiter, or invalid format. Try specifying format='stooq' for Stooq format files.")
+                    self.last_error = (
+                        f"No records loaded from {file_path}. File might be empty, "
+                        "have wrong delimiter, or invalid format. Try specifying "
+                        "format='stooq' for Stooq format files."
+                    )
                 else:
-                    logger.error(f"No records loaded from {file_path}. File might be empty or have invalid format.")
+                    self.last_error = (
+                        f"No records loaded from {file_path}. "
+                        "File might be empty or have invalid format."
+                    )
+                logger.error(self.last_error)
                 return False
             
             processed = self.processor.process_batch(records, record_type)
             
             if not processed:
-                logger.error(f"No records processed from {file_path} (loaded {len(records)} but processing failed)")
+                self.last_error = (
+                    f"No records processed from {file_path} "
+                    f"(loaded {len(records)} but processing failed)"
+                )
+                logger.error(self.last_error)
                 return False
             
             success_count = 0
@@ -141,10 +151,14 @@ class VariosyncApp:
                     success_count += 1
             
             logger.info(f"Processed {success_count}/{len(processed)} records from {file_path}")
-            return success_count > 0
+            if success_count <= 0:
+                self.last_error = f"Failed to save any of {len(processed)} processed records from {file_path}"
+                return False
+            return True
             
         except Exception as e:
-            logger.error(f"Error processing file {file_path}: {e}", exc_info=True)
+            self.last_error = f"Error processing file {file_path}: {e}"
+            logger.error(self.last_error, exc_info=True)
             return False
     
     def convert_csv_to_duckdb(

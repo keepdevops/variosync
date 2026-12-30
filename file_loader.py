@@ -18,10 +18,7 @@ class FileLoader:
     
     @staticmethod
     def looks_like_stooq(file_path: str) -> bool:
-        """True when filename or header line looks like Stooq format."""
-        name = Path(file_path).name.lower()
-        if "stooq" in name:
-            return True
+        """True when the first header line looks like Stooq (filename ignored)."""
         try:
             with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
                 header = f.readline().strip().upper()
@@ -37,8 +34,8 @@ class FileLoader:
     def detect_format(file_path: str) -> Optional[str]:
         """
         Detect file format from extension using comprehensive format detection.
-        For ``.txt`` files, peeks at content/filename and returns ``stooq`` when
-        the file looks like a Stooq export.
+        For ``.txt`` files, peeks at the header and returns ``stooq`` when the
+        content looks like a Stooq export (filename is never used).
         
         Args:
             file_path: Path to file
