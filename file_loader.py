@@ -275,11 +275,28 @@ class FileLoader:
             records = handlers.load_duckdb(file_path)
             return validate_and_log_records(records, "DuckDB")
         elif file_format == "arrow":
-            # Arrow format - try using pandas/pyarrow
+            # Arrow IPC stream (VarioSync export) or Feather/Parquet fallbacks
             try:
                 import pandas as pd
+                import pyarrow as pa
                 logger.debug(f"[FileLoader.load] Loading Arrow format from {file_path}")
-                df = pd.read_feather(file_path) if file_path.endswith('.arrow') else pd.read_parquet(file_path)
+                df = None
+                try:
+                    with pa.OSFile(file_path, "rb") as source:
+                        with pa.ipc.open_stream(source) as reader:
+                            table = reader.read_all()
+                    df = table.to_pandas()
+                except Exception:
+                    try:
+                        with pa.memory_map(file_path, "r") as source:
+                            with pa.ipc.open_file(source) as reader:
+                                table = reader.read_all()
+                        df = table.to_pandas()
+                    except Exception:
+                        try:
+                            df = pd.read_feather(file_path)
+                        except Exception:
+                            df = pd.read_parquet(file_path)
                 logger.debug(f"[FileLoader.load] Arrow DataFrame shape: {df.shape}, columns: {list(df.columns)}")
                 records = df.to_dict('records')
                 return validate_and_log_records(records, "Arrow")

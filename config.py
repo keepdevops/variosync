@@ -56,8 +56,6 @@ class Config:
             "Data": {
                 "db_path": "variosync_data.duckdb",
                 "csv_dir": "data",
-                "json_dir": "data/json",
-                "parquet_dir": "data/parquet",
                 "cache_size": 1000,
                 "thread_count": 4,
                 "storage_backend": "local"
@@ -100,10 +98,14 @@ class Config:
             self.config["Supabase"]["key"] = os.getenv("SUPABASE_KEY")
         
         # Storage config
+        if "Data" not in self.config:
+            self.config["Data"] = {}
         if os.getenv("AWS_BUCKET_NAME"):
-            if "Data" not in self.config:
-                self.config["Data"] = {}
             self.config["Data"]["storage_bucket"] = os.getenv("AWS_BUCKET_NAME")
+        if os.getenv("AWS_ENDPOINT_URL"):
+            self.config["Data"]["storage_endpoint"] = os.getenv("AWS_ENDPOINT_URL")
+        if os.getenv("DATA_STORAGE_BACKEND"):
+            self.config["Data"]["storage_backend"] = os.getenv("DATA_STORAGE_BACKEND")
     
     def get(self, key: str, default: Any = None) -> Any:
         """
@@ -134,10 +136,37 @@ class Config:
         Returns:
             Tuple of (is_valid, error_message)
         """
-        # Validate Supabase config if present
+        data = self.config.get("Data", {})
+        backend = data.get("storage_backend", "local")
+        if backend not in ("local", "s3", "wasabi"):
+            return False, f"Unsupported storage_backend: {backend} (use local, s3, or wasabi)"
+
+        # Validate Supabase config if present and non-placeholder
         if "Supabase" in self.config:
-            is_valid, error = self.validator.validate_supabase_config(self.config["Supabase"])
-            if not is_valid:
-                return False, f"Invalid Supabase config: {error}"
+            supabase = self.config["Supabase"]
+            url = supabase.get("url")
+            key = supabase.get("key")
+            # Skip strict validation for empty/placeholder local configs
+            if url and key and "your-project" not in str(url) and "your-anon" not in str(key):
+                is_valid, error = self.validator.validate_supabase_config(supabase)
+                if not is_valid:
+                    return False, f"Invalid Supabase config: {error}"
+            elif supabase.get("require_supabase"):
+                is_valid, error = self.validator.validate_supabase_config(supabase)
+                if not is_valid:
+                    return False, f"Invalid Supabase config: {error}"
+
+        # Optional JSON Schema validation when schema file is present
+        schema_path = Path(__file__).resolve().parent / "config.schema.json"
+        if schema_path.exists():
+            try:
+                import jsonschema
+                with open(schema_path, "r", encoding="utf-8") as f:
+                    schema = json.load(f)
+                jsonschema.validate(instance=self.config, schema=schema)
+            except ImportError:
+                logger.debug("jsonschema not installed; skipping schema validation")
+            except Exception as e:
+                return False, f"Config failed schema validation: {e}"
         
         return True, None

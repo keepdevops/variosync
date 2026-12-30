@@ -50,7 +50,9 @@ data/
 *.parquet
 *.json
 !config.example.json
-!variosync.json
+!config.schema.json
+!sample_data.json
+!financial_sample.json
 
 # Temporary files
 tmp/

@@ -8,6 +8,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from config_validator import ConfigValidator
 from logger import get_logger
+from record_utils import normalize_to_nested_record
 from storage_base import StorageBackend
 
 logger = get_logger()
@@ -45,17 +46,22 @@ class TimeSeriesProcessor:
         else:
             return False, f"Unknown record type: {record_type}"
     
-    def normalize_timestamp(self, timestamp: str) -> Optional[str]:
+    def normalize_timestamp(self, timestamp: Any) -> Optional[str]:
         """
         Normalize timestamp to ISO 8601 format.
         
         Args:
-            timestamp: Timestamp string
+            timestamp: Timestamp string (or value coercible to string)
             
         Returns:
             Normalized timestamp or None if invalid
         """
         try:
+            if timestamp is None:
+                return None
+            if not isinstance(timestamp, str):
+                timestamp = str(timestamp)
+
             # Try parsing various formats
             formats = [
                 "%Y-%m-%dT%H:%M:%S",
@@ -74,8 +80,13 @@ class TimeSeriesProcessor:
                     continue
             
             if parsed_dt is None:
-                logger.warning(f"Could not parse timestamp: {timestamp}")
-                return None
+                # Accept already-ISO values with timezone suffix
+                try:
+                    parsed_dt = datetime.fromisoformat(timestamp.replace("Z", "+00:00"))
+                    return parsed_dt.replace(tzinfo=None).isoformat()
+                except ValueError:
+                    logger.warning(f"Could not parse timestamp: {timestamp}")
+                    return None
             
             # Return ISO format
             return parsed_dt.isoformat()
@@ -147,6 +158,14 @@ class TimeSeriesProcessor:
         Returns:
             Processed record or None if invalid
         """
+        # Map flat tabular rows (Parquet/CSV/etc.) into nested measurements shape
+        # without breaking already-nested JSON records.
+        try:
+            record = normalize_to_nested_record(record)
+        except Exception as e:
+            logger.error(f"Could not normalize record shape: {e}")
+            return None
+
         # Convert financial to time-series if needed
         if record_type == "financial":
             record = self.convert_financial_to_time_series(record)
