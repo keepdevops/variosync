@@ -27,7 +27,9 @@ def create_storage_card(panels_grid):
         with ui.card().classes("w-full").props("data-section='storage'"):
             ui.label("💾 Storage Browser").classes("text-xl font-semibold mb-4")
             
-            refresh_storage_button = ui.button("🔄 Refresh Storage", icon="refresh")
+            with ui.row().classes("w-full gap-2 mb-2"):
+                refresh_storage_button = ui.button("🔄 Refresh Storage", icon="refresh")
+                export_all_button = ui.button("📦 Export all records", icon="download")
             
             storage_table = ui.table(
                 columns=[
@@ -40,12 +42,129 @@ def create_storage_card(panels_grid):
             ).classes("w-full")
             
             storage_files_container = ui.column().classes("w-full gap-2 mt-4")
+
+            def _load_records_from_storage_key(app, file_key: str):
+                """Load one storage object into a list of records."""
+                file_data = app.storage.load(file_key)
+                if not file_data:
+                    return []
+                temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=Path(file_key).suffix)
+                temp_file.write(file_data)
+                temp_file.close()
+                try:
+                    loader = FileLoader()
+                    records = loader.load(temp_file.name) or []
+                    return records
+                finally:
+                    try:
+                        os.unlink(temp_file.name)
+                    except OSError:
+                        pass
+
+            def _load_all_stored_records(app, limit: int = 500):
+                """Combine records from stored JSON (and other) files."""
+                import json as _json
+                combined = []
+                keys = app.storage.list_keys()[:limit]
+                for key in keys:
+                    try:
+                        if key.lower().endswith(".json"):
+                            raw = app.storage.load(key)
+                            if not raw:
+                                continue
+                            payload = _json.loads(raw.decode("utf-8"))
+                            if isinstance(payload, list):
+                                combined.extend(payload)
+                            elif isinstance(payload, dict):
+                                combined.append(payload)
+                        else:
+                            combined.extend(_load_records_from_storage_key(app, key))
+                    except Exception as e:
+                        logger.warning(f"Skipping storage key {key}: {e}")
+                return combined
+
+            def _show_export_dialog(title: str, records: list, default_name: str = "variosync_export"):
+                """Shared export-format dialog for one or many records."""
+                if not records:
+                    ui.notify("No records to export", type="warning")
+                    return
+
+                from file_exporter import FileExporter
+                import base64
+
+                with ui.dialog() as download_dialog, ui.card().classes("w-full max-w-lg"):
+                    ui.label(title).classes("text-xl font-semibold mb-4")
+                    ui.label(f"Found {len(records)} records. Choose export format:").classes("text-sm mb-4")
+
+                    all_formats = FileExporter.get_supported_formats()
+                    format_select = ui.select(
+                        all_formats,
+                        label="Export Format",
+                        value="json"
+                    ).classes("w-full mb-4")
+                    status_label = ui.label("Ready to download").classes("text-sm mb-4")
+
+                    def download_file():
+                        try:
+                            export_format = format_select.value
+                            status_label.text = f"⏳ Exporting to {export_format.upper()}..."
+
+                            format_info = FileExporter.get_format_info(export_format)
+                            ext = format_info["ext"] if format_info else f".{export_format}"
+                            output_filename = f"{default_name}{ext}"
+
+                            temp_output = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
+                            temp_path = temp_output.name
+                            temp_output.close()
+                            # DuckDB rejects pre-created empty files
+                            try:
+                                if os.path.getsize(temp_path) == 0:
+                                    os.unlink(temp_path)
+                            except OSError:
+                                pass
+
+                            export_kwargs = {}
+                            if export_format in ["gzip", "bzip2", "zstandard"]:
+                                export_kwargs["base_format"] = "json"
+
+                            success = FileExporter.export(records, temp_path, export_format, **export_kwargs)
+                            if success:
+                                with open(temp_path, "rb") as f:
+                                    export_data = f.read()
+                                b64_data = base64.b64encode(export_data).decode()
+                                mime_type = format_info["mime"] if format_info else "application/octet-stream"
+                                data_url = f"data:{mime_type};base64,{b64_data}"
+                                ui.run_javascript(f'''
+                                    const link = document.createElement('a');
+                                    link.href = '{data_url}';
+                                    link.download = '{output_filename}';
+                                    document.body.appendChild(link);
+                                    link.click();
+                                    document.body.removeChild(link);
+                                ''')
+                                status_label.text = f"✅ Downloaded as {output_filename}"
+                                ui.notify(f"Downloaded {output_filename}", type="positive")
+                                download_dialog.close()
+                            else:
+                                status_label.text = "❌ Export failed. Check logs."
+                                ui.notify("Export failed", type="negative")
+                            try:
+                                os.unlink(temp_path)
+                            except OSError:
+                                pass
+                        except Exception as e:
+                            logger.error(f"Error downloading file: {e}", exc_info=True)
+                            status_label.text = f"❌ Error: {str(e)}"
+                            ui.notify(f"Error: {str(e)}", type="negative")
+
+                    ui.button("Download", icon="download", on_click=download_file).props("color=primary")
+                    ui.button("Cancel", on_click=download_dialog.close).props("flat")
+                download_dialog.open()
             
             def show_download_format_dialog(file_key: str):
                 """Show dialog to download file in different formats."""
                 logger.debug(f"[show_download_format_dialog] Opening dialog for: {file_key}")
                 try:
-                    # Validate file key
                     if not file_key:
                         logger.error("[show_download_format_dialog] Empty file key")
                         ui.notify("Invalid file key", type="negative")
@@ -57,122 +176,40 @@ def create_storage_card(panels_grid):
                         ui.notify("Storage not available", type="negative")
                         return
 
-                    file_data = app.storage.load(file_key)
-                    if not file_data:
-                        logger.error(f"[show_download_format_dialog] Could not load file: {file_key}")
-                        ui.notify(f"Could not load file: {file_key}", type="negative")
+                    records = _load_records_from_storage_key(app, file_key)
+                    if not records:
+                        logger.warning(f"[show_download_format_dialog] No records in file: {file_key}")
+                        ui.notify("No data found in file", type="warning")
                         return
 
-                    data_size = len(file_data)
-                    logger.info(f"[show_download_format_dialog] Loaded {data_size} bytes for: {file_key}")
-
-                    temp_file = tempfile.NamedTemporaryFile(delete=False, suffix=Path(file_key).suffix)
-                    temp_file.write(file_data)
-                    temp_file.close()
-                    logger.debug(f"[show_download_format_dialog] Created temp file: {temp_file.name}")
-
-                    try:
-                        loader = FileLoader()
-                        records = loader.load(temp_file.name)
-
-                        if records is None:
-                            logger.error(f"[show_download_format_dialog] FileLoader returned None for: {file_key}")
-                            ui.notify("Failed to parse file", type="negative")
-                            return
-
-                        if not records:
-                            logger.warning(f"[show_download_format_dialog] No records in file: {file_key}")
-                            ui.notify("No data found in file", type="warning")
-                            return
-
-                        logger.info(f"[show_download_format_dialog] Loaded {len(records)} records for download")
-                        
-                        with ui.dialog() as download_dialog, ui.card().classes("w-full max-w-lg"):
-                            ui.label(f"📥 Download: {Path(file_key).name}").classes("text-xl font-semibold mb-4")
-                            ui.label(f"Found {len(records)} records. Choose export format:").classes("text-sm mb-4")
-                            
-                            from file_exporter import FileExporter
-                            exporter = FileExporter()
-                            all_formats = exporter.get_supported_formats()
-                            
-                            format_select = ui.select(
-                                all_formats,
-                                label="Export Format",
-                                value="json"
-                            ).classes("w-full mb-4")
-                            
-                            status_label = ui.label("Ready to download").classes("text-sm mb-4")
-                            
-                            def download_file():
-                                try:
-                                    export_format = format_select.value
-                                    status_label.text = f"⏳ Exporting to {export_format.upper()}..."
-                                    
-                                    from file_exporter import FileExporter
-                                    import base64
-                                    
-                                    original_name = Path(file_key).stem
-                                    format_info = FileExporter.get_format_info(export_format)
-                                    ext = format_info["ext"] if format_info else f".{export_format}"
-                                    output_filename = f"{original_name}_export{ext}"
-                                    
-                                    temp_output = tempfile.NamedTemporaryFile(delete=False, suffix=ext)
-                                    temp_output.close()
-                                    
-                                    export_kwargs = {}
-                                    if export_format in ["gzip", "bzip2", "zstandard"]:
-                                        export_kwargs["base_format"] = "json"
-                                    
-                                    success = FileExporter.export(records, temp_output.name, export_format, **export_kwargs)
-                                    
-                                    if success:
-                                        with open(temp_output.name, "rb") as f:
-                                            export_data = f.read()
-                                        
-                                        b64_data = base64.b64encode(export_data).decode()
-                                        mime_type = format_info["mime"] if format_info else "application/octet-stream"
-                                        data_url = f"data:{mime_type};base64,{b64_data}"
-                                        
-                                        ui.run_javascript(f'''
-                                            const link = document.createElement('a');
-                                            link.href = '{data_url}';
-                                            link.download = '{output_filename}';
-                                            document.body.appendChild(link);
-                                            link.click();
-                                            document.body.removeChild(link);
-                                        ''')
-                                        
-                                        status_label.text = f"✅ Downloaded as {output_filename}"
-                                        ui.notify(f"Downloaded {output_filename}", type="positive")
-                                        download_dialog.close()
-                                    else:
-                                        status_label.text = "❌ Export failed. Check logs."
-                                        ui.notify("Export failed", type="negative")
-                                    
-                                    try:
-                                        os.unlink(temp_output.name)
-                                    except:
-                                        pass
-                                        
-                                except Exception as e:
-                                    logger.error(f"Error downloading file: {e}", exc_info=True)
-                                    status_label.text = f"❌ Error: {str(e)}"
-                                    ui.notify(f"Download error: {str(e)}", type="negative")
-                            
-                            with ui.row().classes("w-full gap-2"):
-                                ui.button("Download", icon="download", color="primary", on_click=download_file)
-                                ui.button("Cancel", on_click=download_dialog.close).props("flat")
-                            
-                            download_dialog.open()
-                            
-                    finally:
-                        try:
-                            os.unlink(temp_file.name)
-                        except:
-                            pass
-                            
+                    logger.info(f"[show_download_format_dialog] Loaded {len(records)} records for download")
+                    _show_export_dialog(
+                        f"📥 Download: {Path(file_key).name}",
+                        records,
+                        default_name=f"{Path(file_key).stem}_export",
+                    )
                 except Exception as e:
                     logger.error(f"Error showing download dialog: {e}", exc_info=True)
+                    ui.notify(f"Error: {str(e)}", type="negative")
+
+            def export_all_stored_records():
+                """Combine stored records and offer a multi-record export."""
+                try:
+                    app = get_app_instance()
+                    if not app or not app.storage:
+                        ui.notify("Storage not available", type="negative")
+                        return
+                    records = _load_all_stored_records(app)
+                    if not records:
+                        ui.notify("No stored records to export", type="warning")
+                        return
+                    _show_export_dialog(
+                        "📦 Export all stored records",
+                        records,
+                        default_name="variosync_all_records",
+                    )
+                except Exception as e:
+                    logger.error(f"Error exporting all records: {e}", exc_info=True)
                     ui.notify(f"Error: {str(e)}", type="negative")
             
             def show_data_editor(file_key: str):
@@ -777,4 +814,5 @@ def create_storage_card(panels_grid):
                     ui.notify(f"Error: {str(e)}", type="negative")
             
             refresh_storage_button.on_click(refresh_storage)
+            export_all_button.on_click(export_all_stored_records)
             refresh_storage()

@@ -56,17 +56,36 @@ class ScientificExporter:
         return timestamps, measurements_dict, series_ids
     
     @staticmethod
+    def _set_attr(obj: Any, key: str, value: Any) -> None:
+        """Set a metadata attribute on NetCDF / Zarr attrs / mapping-like objects."""
+        if hasattr(obj, "setncattr"):
+            obj.setncattr(key, value)
+            return
+        # Zarr attrs and plain mappings use item assignment
+        try:
+            obj[key] = value
+            return
+        except Exception:
+            pass
+        try:
+            setattr(obj, key, value)
+        except Exception:
+            pass
+
+    @staticmethod
     def _add_metadata_attributes(obj: Any, data: List[Dict[str, Any]], **kwargs) -> None:
         """Add metadata attributes to NetCDF/Zarr/FITS objects."""
-        obj.title = kwargs.get("title", "Time-series data")
-        obj.source = kwargs.get("source", "VARIOSYNC")
-        obj.history = f"Created by VARIOSYNC on {datetime.now().isoformat()}"
-        if data and "metadata" in data[0]:
+        ScientificExporter._set_attr(obj, "title", kwargs.get("title", "Time-series data"))
+        ScientificExporter._set_attr(obj, "source", kwargs.get("source", "VARIOSYNC"))
+        ScientificExporter._set_attr(
+            obj, "history", f"Created by VARIOSYNC on {datetime.now().isoformat()}"
+        )
+        if data and "metadata" in data[0] and isinstance(data[0]["metadata"], dict):
             for key, value in data[0]["metadata"].items():
-                if hasattr(obj, "setncattr"):
-                    obj.setncattr(f"metadata_{key}", str(value))
-                elif hasattr(obj, "__setitem__"):
-                    obj.attrs[f"metadata_{key}"] = str(value)
+                # Nested values must be serialized for Zarr/HDF-style attrs
+                if isinstance(value, (dict, list, tuple)):
+                    value = json.dumps(value, default=str)
+                ScientificExporter._set_attr(obj, f"metadata_{key}", str(value))
     
     @staticmethod
     def export_to_netcdf(
@@ -120,13 +139,78 @@ class ScientificExporter:
             return False
     
     @staticmethod
+    def _create_zarr_array(root: Any, name: str, data, chunk_size: int, compressor: Any = None):
+        """
+        Create a Zarr array compatible with both v2 (create_dataset) and v3 (create_array).
+        Returns the created array.
+        """
+        import numpy as np
+
+        arr = np.asarray(data)
+        chunks = (min(chunk_size, max(arr.shape[0], 1)),) if arr.ndim >= 1 else None
+
+        def _fill(created):
+            try:
+                created[:] = arr
+            except Exception:
+                # Some create paths already accept data=
+                pass
+            return created
+
+        # Prefer Zarr 3 create_array
+        if hasattr(root, "create_array"):
+            kwargs_list = []
+            if compressor is not None:
+                kwargs_list.append({"compressors": [compressor]})
+                kwargs_list.append({"codecs": [compressor]})
+                kwargs_list.append({"compressor": compressor})
+            kwargs_list.append({})
+            last_err = None
+            for extra in kwargs_list:
+                try:
+                    created = root.create_array(
+                        name,
+                        shape=arr.shape,
+                        dtype=arr.dtype,
+                        chunks=chunks,
+                        **extra,
+                    )
+                    return _fill(created)
+                except TypeError as e:
+                    last_err = e
+                    continue
+            if last_err:
+                raise last_err
+
+        # Zarr 2 create_dataset
+        if hasattr(root, "create_dataset"):
+            kwargs_list = []
+            if compressor is not None:
+                kwargs_list.append({"compressor": compressor})
+                kwargs_list.append({"compressors": [compressor]})
+            kwargs_list.append({})
+            last_err = None
+            for extra in kwargs_list:
+                try:
+                    return root.create_dataset(
+                        name, data=arr, chunks=chunks, **extra
+                    )
+                except TypeError as e:
+                    last_err = e
+                    continue
+            if last_err:
+                raise last_err
+
+        raise AttributeError("Zarr group supports neither create_array nor create_dataset")
+
+    @staticmethod
     def export_to_zarr(
         data: List[Dict[str, Any]], 
         output_path: str,
         chunk_size: int = 1000,
         **kwargs
     ) -> bool:
-        """Export data to Zarr format."""
+        """Export data to Zarr format (supports Zarr 2.x and 3.x)."""
         try:
             import zarr
             import numpy as np
@@ -140,23 +224,42 @@ class ScientificExporter:
                 logger.error("No valid timestamps found")
                 return False
             
+            # Zarr 3.x removed zarr.Blosc; use BloscCodec when available, else numcodecs, else none.
+            compressor = kwargs.get("compressor", None)
+            if compressor is None:
+                try:
+                    from zarr.codecs import BloscCodec
+                    compressor = BloscCodec(cname="lz4", clevel=5)
+                except Exception:
+                    try:
+                        import numcodecs
+                        compressor = numcodecs.Blosc(cname="lz4", clevel=5)
+                    except Exception:
+                        compressor = None
+
             root = zarr.open(output_path, mode="w")
-            compressor = kwargs.get("compressor", zarr.Blosc(cname="lz4", clevel=5))
-            
             time_array = np.array(timestamps, dtype=np.float64)
-            root.create_dataset("time", data=time_array, chunks=(chunk_size,), compressor=compressor)
-            root["time"].attrs["units"] = "seconds since 1970-01-01 00:00:00"
-            root["time"].attrs["long_name"] = "Time"
+            time_ds = ScientificExporter._create_zarr_array(
+                root, "time", time_array, chunk_size, compressor
+            )
+            ScientificExporter._set_attr(time_ds.attrs, "units", "seconds since 1970-01-01 00:00:00")
+            ScientificExporter._set_attr(time_ds.attrs, "long_name", "Time")
             
             for meas_name, meas_values in measurements_dict.items():
                 if len(meas_values) == len(timestamps):
                     meas_array = np.array(meas_values, dtype=np.float64)
-                    root.create_dataset(meas_name, data=meas_array, chunks=(chunk_size,), compressor=compressor)
-                    root[meas_name].attrs["long_name"] = f"Measurement: {meas_name}"
+                    meas_ds = ScientificExporter._create_zarr_array(
+                        root, meas_name, meas_array, chunk_size, compressor
+                    )
+                    ScientificExporter._set_attr(
+                        meas_ds.attrs, "long_name", f"Measurement: {meas_name}"
+                    )
             
             ScientificExporter._add_metadata_attributes(root.attrs, data, **kwargs)
             if data and "metadata" in data[0]:
-                root.attrs["metadata"] = json.dumps(data[0]["metadata"], default=str)
+                ScientificExporter._set_attr(
+                    root.attrs, "metadata", json.dumps(data[0]["metadata"], default=str)
+                )
             
             logger.info(f"Exported {len(data)} records to Zarr: {output_path}")
             return True
@@ -164,7 +267,7 @@ class ScientificExporter:
             logger.error("zarr and numpy required. Install with: pip install zarr numpy")
             return False
         except Exception as e:
-            logger.error(f"Error exporting to Zarr: {e}")
+            logger.error(f"Error exporting to Zarr: {e}", exc_info=True)
             return False
     
     @staticmethod

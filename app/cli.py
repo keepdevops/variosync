@@ -3,6 +3,7 @@ VARIOSYNC Command Line Interface
 """
 import argparse
 import sys
+from pathlib import Path
 
 from logger import get_logger
 from .core import VariosyncApp
@@ -22,7 +23,23 @@ def main():
     parser.add_argument(
         "--process-file",
         type=str,
-        help="Process data from a JSON file"
+        help="Process a data file through validation/storage"
+    )
+    parser.add_argument(
+        "--convert",
+        nargs=2,
+        metavar=("SOURCE", "DEST"),
+        help="Convert SOURCE file to DEST using FormatConverter (format from extensions or overrides)"
+    )
+    parser.add_argument(
+        "--input-format",
+        type=str,
+        help="Input format override for --convert / --process-file"
+    )
+    parser.add_argument(
+        "--output-format",
+        type=str,
+        help="Output format override for --convert (otherwise taken from DEST extension)"
     )
     parser.add_argument(
         "--record-type",
@@ -34,36 +51,60 @@ def main():
     parser.add_argument(
         "--file-format",
         type=str,
-        help="File format override (json, csv, txt, parquet, feather, duckdb). Auto-detected if not specified."
+        help="Alias for --input-format (process-file). Auto-detected if not specified."
     )
     parser.add_argument(
         "--license-key",
         type=str,
-        help="License key for authentication"
+        help="License key for authentication (auth runs only when this flag is set)"
     )
     parser.add_argument(
         "--required-hours",
         type=float,
         default=0.0,
-        help="Required hours for operation"
+        help="Required hours for operation when --license-key is set"
     )
     
     args = parser.parse_args()
+    input_format = args.input_format or args.file_format
+
+    if not args.process_file and not args.convert:
+        parser.print_help()
+        sys.exit(0)
     
-    # Initialize application
+    # Initialize application (loads config / storage for process-file)
     app = VariosyncApp(args.config)
     
-    # Authenticate if license key provided
+    # Authenticate only when license key provided
     user_id = None
     if args.license_key:
         user_id = app.authenticate_user(args.license_key, args.required_hours)
         if not user_id:
             logger.error("Authentication failed, exiting")
             sys.exit(1)
+
+    if args.convert:
+        from format_converter import FormatConverter
+
+        source, dest = args.convert
+        if not Path(source).exists():
+            logger.error(f"Source file not found: {source}")
+            sys.exit(1)
+        Path(dest).parent.mkdir(parents=True, exist_ok=True)
+        success = FormatConverter.convert(
+            source,
+            dest,
+            input_format=input_format,
+            output_format=args.output_format,
+        )
+        if not success:
+            logger.error("Conversion failed")
+            sys.exit(1)
+        logger.info(f"Converted {source} -> {dest}")
     
     # Process file if provided
     if args.process_file:
-        success = app.process_data_file(args.process_file, args.record_type, args.file_format)
+        success = app.process_data_file(args.process_file, args.record_type, input_format)
         if not success:
             logger.error("Failed to process file")
             sys.exit(1)

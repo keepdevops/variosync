@@ -18,13 +18,16 @@ class SpecializedExporter:
         """Export data to Apache Avro format."""
         try:
             import fastavro
+            from record_utils import flatten_records_for_tabular
             
             if not data:
                 logger.warning("No data to export")
                 return False
             
+            flattened_data = flatten_records_for_tabular(data)
+            
             if schema is None:
-                sample_record = data[0]
+                sample_record = flattened_data[0]
                 schema = {
                     "type": "record",
                     "name": "TimeSeriesRecord",
@@ -32,33 +35,16 @@ class SpecializedExporter:
                 }
                 
                 for key, value in sample_record.items():
-                    if key == "measurements" and isinstance(value, dict):
-                        for m_key, m_value in value.items():
-                            field_type = "double" if isinstance(m_value, (int, float)) else "string"
-                            schema["fields"].append({
-                                "name": f"measurement_{m_key}",
-                                "type": ["null", field_type],
-                                "default": None
-                            })
-                    else:
-                        field_type = "string"
-                        if isinstance(value, (int, float)):
-                            field_type = "double"
-                        elif isinstance(value, bool):
-                            field_type = "boolean"
-                        schema["fields"].append({
-                            "name": key,
-                            "type": ["null", field_type],
-                            "default": None
-                        })
-            
-            flattened_data = []
-            for record in data:
-                flat_record = {k: v for k, v in record.items() if k != "measurements"}
-                if "measurements" in record and isinstance(record["measurements"], dict):
-                    for key, value in record["measurements"].items():
-                        flat_record[f"measurement_{key}"] = value
-                flattened_data.append(flat_record)
+                    field_type = "string"
+                    if isinstance(value, bool):
+                        field_type = "boolean"
+                    elif isinstance(value, (int, float)) and value is not None:
+                        field_type = "double"
+                    schema["fields"].append({
+                        "name": key,
+                        "type": ["null", field_type],
+                        "default": None
+                    })
             
             with open(output_path, "wb") as f:
                 fastavro.writer(f, schema, flattened_data)
@@ -76,16 +62,11 @@ class SpecializedExporter:
     def export_to_orc(data: List[Dict[str, Any]], output_path: str) -> bool:
         """Export data to Apache ORC format."""
         try:
-            import pandas as pd
             import pyarrow as pa
             import pyarrow.orc as orc
+            from record_utils import records_to_dataframe
             
-            df = pd.DataFrame(data)
-            if "measurements" in df.columns:
-                measurements_df = pd.json_normalize(df["measurements"])
-                measurements_df.columns = [f"measurement_{col}" for col in measurements_df.columns]
-                df = df.drop(columns=["measurements"]).join(measurements_df)
-            
+            df = records_to_dataframe(data)
             table = pa.Table.from_pandas(df)
             orc.write_table(table, output_path)
             
@@ -121,14 +102,9 @@ class SpecializedExporter:
         """Export data to SQLite database format."""
         try:
             import sqlite3
-            import pandas as pd
+            from record_utils import records_to_dataframe
             
-            df = pd.DataFrame(data)
-            if "measurements" in df.columns:
-                measurements_df = pd.json_normalize(df["measurements"])
-                measurements_df.columns = [f"measurement_{col}" for col in measurements_df.columns]
-                df = df.drop(columns=["measurements"]).join(measurements_df)
-            
+            df = records_to_dataframe(data)
             conn = sqlite3.connect(output_path)
             df.to_sql(table_name, conn, if_exists="replace", index=False)
             conn.close()

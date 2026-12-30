@@ -48,12 +48,25 @@ class VariosyncApp:
         storage_backend = data_config.get("storage_backend", "local")
         storage_bucket = data_config.get("storage_bucket")
         storage_base_path = data_config.get("csv_dir", "data")
+        # Wasabi/S3-compatible endpoints come from env (AWS_ENDPOINT_URL)
+        import os
+        endpoint_url = os.getenv("AWS_ENDPOINT_URL") or os.getenv("WASABI_ENDPOINT")
         
         self.storage = StorageFactory.create(
             backend_type=storage_backend,
             base_path=storage_base_path,
-            bucket_name=storage_bucket
+            bucket_name=storage_bucket,
+            endpoint_url=endpoint_url,
         )
+
+        # Optional: require Supabase when configured
+        supabase_cfg = self.config.get("Supabase", {}) or {}
+        if supabase_cfg.get("require_supabase"):
+            from supabase_client import SupabaseClientFactory
+            client = SupabaseClientFactory.create_from_config(self.config.config)
+            if client is None:
+                logger.error("Supabase.require_supabase is true but Supabase client could not be created")
+                sys.exit(1)
         
         # Initialize authentication
         self.auth_manager = AuthManager(self.config.config)

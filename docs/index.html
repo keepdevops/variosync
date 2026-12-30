@@ -132,11 +132,11 @@
         <ol class="steps">
           <li>
             <h3>Load</h3>
-            <p>Point at a file. Format is auto-detected from the extension, or override with <code>--file-format</code>. Working loaders with the default dependency set include JSON, JSONL, CSV, TXT, Stooq, Parquet, Feather, Arrow, DuckDB, Excel XLSX, and SQLite.</p>
+            <p>Point at a file. Format is auto-detected from the extension, or override with <code>--file-format</code> / <code>--input-format</code>. Working loaders with the default dependency set include JSON, JSONL, CSV, TXT, Stooq, Parquet, Feather, Arrow, DuckDB, Excel XLSX, and SQLite. Flat tabular rows (empty CSV cells included) are mapped into nested <code>measurements</code> before validation.</p>
           </li>
           <li>
             <h3>Process</h3>
-            <p><code>TimeSeriesProcessor</code> validates records, normalizes timestamps, and can map financial OHLCV into the generic time-series shape. Optional cleaning via <code>DataCleaner</code> is available for frame transforms.</p>
+            <p><code>TimeSeriesProcessor</code> normalizes flat or nested records, validates them, normalizes timestamps to ISO&nbsp;8601, and can map financial OHLCV into the generic time-series shape. Optional cleaning via <code>DataCleaner</code> is available for frame transforms.</p>
           </li>
           <li>
             <h3>Store or export</h3>
@@ -153,13 +153,13 @@
     <section class="section" id="formats" aria-labelledby="formats-title">
       <div class="wrap">
         <p class="kicker">Supported inputs &amp; outputs</p>
-        <h2 id="formats-title">Formats that work with <code>requirements.txt</code>.</h2>
+        <h2 id="formats-title">Formats verified end-to-end with <code>requirements.txt</code>.</h2>
         <p class="section-lead">
-          Verified against <code>FileLoader</code> / <code>FileExporter</code> implementations and the packages pinned in <code>requirements.txt</code> (pandas, pyarrow, duckdb, openpyxl, and the stdlib). Other names may appear in code lists but need extra installs or are not fully implemented as loaders.
+          Lists below are limited to formats that passed export (and load/process where a loader exists) after installing <code>requirements.txt</code>. Nested JSON records and flat tabular rows both process. VarioSync’s own <code>.arrow</code> IPC exports reload correctly.
         </p>
         <div class="format-cols">
           <div class="format-block">
-            <h3>Inputs (load)</h3>
+            <h3>Inputs (load + process)</h3>
             <ul class="format-tags" aria-label="Input formats that work with requirements.txt">
               <li>json</li>
               <li>jsonl</li>
@@ -202,10 +202,10 @@
           </div>
         </div>
         <p class="format-note">
-          <strong>Optional extras</strong> (code paths exist; install the named package first): HDF5 input/export (<code>tables</code>), Avro (<code>fastavro</code>), MessagePack (<code>msgpack</code>), Zstandard compression (<code>zstandard</code>), NetCDF (<code>netCDF4</code>), Zarr (<code>zarr</code>), FITS (<code>astropy</code>), XLS input (<code>xlrd</code>). Legacy XLS export calls <code>xlwt</code>, which pandas&nbsp;2+ no longer supports—do not rely on it with the current requirements. Prometheus export writes a JSON structure, not Prometheus remote-write protobuf.
+          <strong>Optional extras</strong> (install the named package; verified when present): HDF5 load/export (<code>tables</code>), Avro export (<code>fastavro</code>), MessagePack export (<code>msgpack</code>), Zstandard compression (<code>zstandard</code>), NetCDF export (<code>netCDF4</code>), Zarr export (<code>zarr</code>, works with Zarr&nbsp;3), FITS export (<code>astropy</code>). XLS <strong>export</strong> fails with current pandas (no <code>xlwt</code> writer)—not supported. XLS input needs <code>xlrd</code> and is not in the verified core set. Prometheus export writes JSON, not remote-write protobuf. Avro/ORC/MessagePack/NetCDF/Zarr/FITS <strong>input</strong> loaders are not verified.
         </p>
         <p class="format-note">
-          Record types: <code>time_series</code> and <code>financial</code>. Columnar exports (Parquet, Feather, Arrow, DuckDB, ORC) are the ML-oriented targets in the core dependency set.
+          Record types: <code>time_series</code> and <code>financial</code>. Convert with the CLI or <code>FormatConverter</code> (see Quick start). Columnar exports (Parquet, Feather, Arrow, DuckDB, ORC) are the ML-oriented targets in the core dependency set.
         </p>
       </div>
     </section>
@@ -227,13 +227,28 @@ cp config.example.json config.json
 <span class="cmt">#   Authentication.development_mode = true</span>
 <span class="cmt">#   Authentication.enforce_payment = false</span>
 
-<span class="cmt"># Process a sample file (CLI works offline once deps are installed)</span>
+<span class="cmt"># Process a sample file (CLI does not check auth unless --license-key is set)</span>
 python3 main.py --process-file sample_data.json --record-type time_series
+
+<span class="cmt"># Convert formats via FormatConverter</span>
+python3 main.py --convert sample_data.json out.parquet --input-format json --output-format parquet
 
 <span class="cmt"># Dashboard (default http://0.0.0.0:8080; needs CDN access for UI assets)</span>
 python3 run_nicegui.py</code></pre>
         </div>
+        <pre class="command" style="margin-top:1rem;"><code><span class="cmt"># Programmatic FormatConverter</span>
+from format_converter import FormatConverter
+
+FormatConverter.convert(
+    "sample_data.json",
+    "out.parquet",
+    input_format="json",
+    output_format="parquet",
+)</code></pre>
         <p class="quick-note">
+          Auth: the CLI authenticates only when you pass <code>--license-key</code> (optional <code>--required-hours</code>). Without that flag, processing and conversion run without a license check.
+          Schema for config files: <code>config.schema.json</code> (example: <code>config.example.json</code>).
+          Wasabi / S3-compatible endpoints: set <code>AWS_ENDPOINT_URL</code> (or <code>WASABI_ENDPOINT</code>).
           Docker dashboard image: build with
           <code>docker build -f Dockerfile.production -t variosync .</code>
           then run that image (it starts <code>run_nicegui.py</code>).

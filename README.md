@@ -2,7 +2,7 @@
 
 Convert time-series and financial data into ML-ready formats.
 
-VarioSync loads series from common file types, validates and normalizes records, then stores or exports them—especially to columnar formats such as Parquet, Feather, Arrow, and DuckDB. It ships a CLI (`main.py`) and an optional NiceGUI dashboard (`run_nicegui.py`).
+VarioSync loads series from common file types, validates and normalizes records (including flat tabular rows), then stores or exports them—especially to columnar formats such as Parquet, Feather, Arrow, and DuckDB. It ships a CLI (`main.py`) and an optional NiceGUI dashboard (`run_nicegui.py`).
 
 **Owner:** Bret Kuhne, Coficube LLC  
 **Product page:** https://keepdevops.github.io/variosync/
@@ -10,21 +10,22 @@ VarioSync loads series from common file types, validates and normalizes records,
 ## What it does
 
 - Load `time_series` or `financial` (OHLCV) records
+- Accept nested JSON **or** flat tabular rows (Parquet, Feather, DuckDB, XLSX, SQLite, CSV with empty cells); map non-timestamp fields into `measurements`
 - Normalize timestamps to ISO 8601 and validate before save
-- Convert between supported formats via `FileLoader`, `FileExporter`, and `FormatConverter`
+- Convert between supported formats via `FileLoader`, `FileExporter`, and `FormatConverter` (also exposed as CLI `--convert`)
 - Persist through `StorageFactory`: **local** filesystem (default), **S3**, or **Wasabi**
-- Optional NiceGUI UI for upload, storage browse, export, and visualization
+- Optional NiceGUI UI for upload, storage browse, multi-record export, and visualization
 - Optional cloud integrations (Supabase auth, Redis, Modal) when configured—not required for local CLI use
 
-## Working formats (`requirements.txt`)
+## Working formats (verified)
 
-These match the loader/exporter implementations and the packages in `requirements.txt` (pandas, pyarrow, duckdb, openpyxl, and the stdlib).
+End-to-end tested after `pip install -r requirements.txt` (pandas, pyarrow, duckdb, openpyxl, and the stdlib). Nested metadata is flattened/serialized for tabular backends (SQLite, HDF5, Avro).
 
-### Inputs (load)
+### Inputs (load + process)
 
 `json`, `jsonl`, `csv`, `txt`, `stooq`, `parquet`, `feather`, `arrow`, `duckdb`, `xlsx`, `sqlite`
 
-Stooq files are usually `.txt`; pass `--file-format stooq` (or choose Stooq in the UI) so they are not treated as plain text.
+Stooq files are usually `.txt`; pass `--file-format stooq` (or choose Stooq in the UI) so they are not treated as plain text. VarioSync’s own `.arrow` IPC stream exports reload correctly.
 
 ### Outputs (export)
 
@@ -32,22 +33,19 @@ Stooq files are usually `.txt`; pass `--file-format stooq` (or choose Stooq in t
 
 ### Optional extras
 
-Code paths exist; install the named package first:
+Install the named package first. These passed when the extra was present:
 
-| Format | Extra package |
-| --- | --- |
-| HDF5 (`.h5`) | `tables` |
-| Avro | `fastavro` |
-| MessagePack | `msgpack` |
-| Zstandard compression | `zstandard` |
-| NetCDF | `netCDF4` |
-| Zarr | `zarr` |
-| FITS | `astropy` |
-| XLS input | `xlrd` |
+| Format | Extra package | Notes |
+| --- | --- | --- |
+| HDF5 (`.h5`) load/export | `tables` | Nested metadata serialized |
+| Avro export | `fastavro` | Nested metadata flattened |
+| MessagePack export | `msgpack` | Export only |
+| Zstandard compression | `zstandard` | |
+| NetCDF export | `netCDF4` | Export only |
+| Zarr export | `zarr` | Works with Zarr 3 (`create_array` / `BloscCodec`) |
+| FITS export | `astropy` | Export only |
 
-Legacy XLS **export** calls `xlwt`, which pandas 2+ no longer supports—do not rely on it with the current requirements.
-
-Names may appear in format registries that are not fully implemented as loaders (for example Avro/ORC/MessagePack **input**, and compressed-archive **input**). Prefer the lists above.
+**Not supported with current pandas:** XLS **export** (`xlwt` writer removed). XLS **input** needs `xlrd` and is not in the verified core set. Avro/ORC/MessagePack/NetCDF/Zarr/FITS **input** loaders are not verified.
 
 ## Storage backends
 
@@ -57,7 +55,7 @@ Names may appear in format registries that are not fully implemented as loaders 
 - `s3` — Amazon S3 (via boto3)
 - `wasabi` — S3-compatible Wasabi
 
-Unknown backend names fall back to local. Supabase is used for auth/DB helpers when configured; it is **not** a `StorageFactory` backend.
+Set `AWS_ENDPOINT_URL` (or `WASABI_ENDPOINT`) for Wasabi / other S3-compatible endpoints. Unknown backend names fall back to local. Supabase is used for auth/DB helpers when configured; it is **not** a `StorageFactory` backend.
 
 ## Installation
 
@@ -90,13 +88,22 @@ pip install python-dotenv openpyxl
 
 ## CLI usage
 
+Process a file (no license check unless you pass `--license-key`):
+
 ```bash
 python3 main.py --process-file sample_data.json --record-type time_series
 python3 main.py --process-file financial_sample.json --record-type financial
 python3 main.py --process-file data.txt --file-format stooq --record-type financial
 ```
 
-With license auth (when Supabase auth is configured):
+Convert formats (`FormatConverter`):
+
+```bash
+python3 main.py --convert sample_data.json out.parquet --input-format json --output-format parquet
+python3 main.py --convert in.csv out.arrow --input-format csv --output-format arrow
+```
+
+With license auth (only when `--license-key` is set; needs Supabase auth configured):
 
 ```bash
 python3 main.py --process-file sample_data.json --license-key "<your-key>" --required-hours 0.1
@@ -106,9 +113,17 @@ Programmatic:
 
 ```python
 from main import VariosyncApp
+from format_converter import FormatConverter
 
 app = VariosyncApp("config.json")
 app.process_data_file("sample_data.json", record_type="time_series")
+
+FormatConverter.convert(
+    "sample_data.json",
+    "out.parquet",
+    input_format="json",
+    output_format="parquet",
+)
 ```
 
 ## Dashboard (NiceGUI)
@@ -119,7 +134,7 @@ python3 run_nicegui.py
 
 Default URL: `http://0.0.0.0:8080` (override with `PORT` / `NICEGUI_PORT` and `HOST` / `NICEGUI_HOST`).
 
-The dashboard loads Gridstack and Plotly from public CDNs, so it needs network access for those assets.
+The dashboard loads Gridstack and Plotly from public CDNs, so it needs network access for those assets. Storage browser can export a single file or **Export all** combined records (including DuckDB).
 
 ## Docker
 
@@ -137,13 +152,13 @@ The default `Dockerfile` / `docker-compose.yml` path runs `python main.py` and i
 Copy `config.example.json` to `config.json`. Important keys:
 
 - `Data.storage_backend` — `local` | `s3` | `wasabi`
-- `Data.csv_dir` / related paths — local data directories
+- `Data.csv_dir` — local data directory
 - `Data.storage_bucket` — object-store bucket when using S3/Wasabi
 - `Logging.level`, `Logging.file`
 - `Supabase.url`, `Supabase.key`, `Supabase.require_supabase` — optional cloud auth/DB
-- `Authentication.development_mode`, `Authentication.enforce_payment`, `Authentication.method`
+- `Authentication.development_mode`, `Authentication.enforce_payment`, `Authentication.require_license_validation`
 
-Schema details: `variosync.json`. Example: `config.example.json`.
+JSON Schema: `config.schema.json`. Example: `config.example.json`.
 
 ## Environment variables (names only)
 
@@ -152,7 +167,7 @@ None are required for local filesystem CLI processing. Common names the code rea
 - Config path: `VARIOSYNC_CONFIG`
 - Supabase: `SUPABASE_URL`, `SUPABASE_KEY`, `SUPABASE_SERVICE_ROLE_KEY`
 - Object storage: `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_ENDPOINT_URL`, `AWS_BUCKET_NAME`
-- Wasabi aliases (integrations helper): `WASABI_ACCESS_KEY_ID`, `WASABI_SECRET_ACCESS_KEY`, `WASABI_ENDPOINT`, `WASABI_BUCKET`
+- Wasabi: use `AWS_ENDPOINT_URL` (e.g. `https://s3.us-east-1.wasabisys.com`); aliases `WASABI_ACCESS_KEY_ID`, `WASABI_SECRET_ACCESS_KEY`, `WASABI_ENDPOINT`, `WASABI_BUCKET` also work in the integrations helper
 - Redis: `REDIS_URL` (also `UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN` for the Upstash helper)
 - Modal: `MODAL_TOKEN_ID`, `MODAL_TOKEN_SECRET`
 - NiceGUI: `PORT`, `HOST`, `NICEGUI_PORT`, `NICEGUI_HOST`, `NICEGUI_RELOAD`, `STORAGE_SECRET`
@@ -162,7 +177,7 @@ See [ENV_VARS.md](ENV_VARS.md) for deployment-oriented notes. Do not commit real
 
 ## Offline / air-gap scope
 
-- **Supported offline:** CLI processing and format conversion with `storage_backend: local` and auth bypassed (`development_mode` / payment not enforced), after dependencies are installed on the machine.
+- **Supported offline:** CLI processing and format conversion with `storage_backend: local` and without `--license-key`, after dependencies are installed on the machine.
 - **Not fully offline:** the NiceGUI dashboard (CDN JavaScript/CSS). Optional cloud auth, object storage, Redis, and Modal need network and credentials when used.
 
 ## Known limitations
@@ -172,6 +187,14 @@ See [ENV_VARS.md](ENV_VARS.md) for deployment-oriented notes. Do not commit real
 - Prometheus export is JSON-compatible, not binary remote-write protobuf.
 - Default Docker Compose image is not the production dashboard image—use `Dockerfile.production` for the UI.
 - `environment-arm64.yml` alone is incomplete relative to `requirements.txt` (missing at least `python-dotenv` and `openpyxl`).
+- Legacy XLS export is broken with current pandas.
+
+## Tests
+
+```bash
+python3 -m unittest test_fixed_paths -v
+python3 scripts/e2e_format_matrix.py
+```
 
 ## License
 

@@ -2,8 +2,6 @@
   "Data": {
     "db_path": "variosync_data.duckdb",
     "csv_dir": "data",
-    "json_dir": "data/json",
-    "parquet_dir": "data/parquet",
     "cache_size": 1000,
     "thread_count": 4,
     "storage_backend": "local",
@@ -38,10 +36,9 @@
     "require_supabase": false
   },
   "Authentication": {
-    "method": "supabase",
     "license_key_format": "uuid",
-    "enforce_payment": true,
+    "enforce_payment": false,
     "require_license_validation": false,
-    "development_mode": false
+    "development_mode": true
   }
 }
